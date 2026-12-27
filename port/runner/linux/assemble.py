@@ -21,6 +21,7 @@ PORT = Path(__file__).resolve().parents[1]
 SOURCES = (
     "lb_overlay.cpp",
     "lb_display.inc",
+    "lb_collection.inc",
     "lb_turbo.inc",
     "lb_widemap.cpp",
     "lb_patches.cpp",

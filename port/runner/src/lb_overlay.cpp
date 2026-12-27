@@ -11591,7 +11591,7 @@ void tab_general() {
     if (!tab_begin("General")) return;
     guide("Version, updates and Discord status.");
 #ifdef LB_LINUX_DESKTOP
-    ImGui::TextUnformatted("F8    Fit map or fill screen");
+    ImGui::TextUnformatted("F7    Campaign collection     F8    Fit map or fill screen");
     ImGui::TextUnformatted("F11   Fullscreen     F10   Dual fullscreen     Shift+F10   Swap displays");
 #endif
     ImGui::Text("Version: %s", lb_port_version());
@@ -13704,6 +13704,9 @@ void menu_apply_env_tab() {
             }
 }
 
+#ifdef LB_LINUX_DESKTOP
+#include "lb_collection.inc"
+#endif
 void draw_panels() {
     menu_apply_env_tab();
     const auto& hs = menu_headers();
@@ -14399,6 +14402,9 @@ extern "C" void lb_overlay_draw(SDL_Window* window, SDL_Renderer* renderer) {
         maps_sync_local();   // docs/429
     }
     if (g_visible) draw_panels();
+#ifdef LB_LINUX_DESKTOP
+    draw_collection();
+#endif
     v2_cmd_tick();          // docs/506: a command key's blue button
     lb_visuals_overlay();   // docs/506: Visuals 2.0's victory fireworks
     ImGui::Render();
@@ -14695,6 +14701,12 @@ extern "C" bool lb_overlay_event(const SDL_Event* event) {
         (event->display.event == SDL_DISPLAYEVENT_CONNECTED ||
          event->display.event == SDL_DISPLAYEVENT_DISCONNECTED)) display_dirty = true;
 #endif
+#ifdef LB_LINUX_DESKTOP
+    if (collection_open && (event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_MOUSEWHEEL)) {
+        if (event->type == SDL_MOUSEBUTTONDOWN) collection_open = false;
+        return true;
+    }
+#endif
     if (top_own_event(event)) return true;   // SG-0072: the Top Screen window
 
     // docs/415: the text event of the key that opened the chat comes after its
@@ -14859,11 +14871,15 @@ extern "C" bool lb_overlay_event(const SDL_Event* event) {
         }
 
 #ifdef LB_LINUX_DESKTOP
+        if (collection_open && (k == SDLK_ESCAPE || k == SDLK_F1)) {
+            collection_open = false;
+            if (k == SDLK_ESCAPE) return true;
+        }
         // Rebinding, chat, and custom battle commands have priority.
         const int scan = event->key.keysym.scancode;
         const int mods = event->key.keysym.mod;
         const bool alt_enter = k == SDLK_RETURN && (mods & KMOD_ALT);
-        if ((alt_enter || (k >= SDLK_F8 && k <= SDLK_F11)) &&
+        if ((alt_enter || (k >= SDLK_F7 && k <= SDLK_F11)) &&
             !(mods & (KMOD_CTRL | KMOD_GUI)) && (alt_enter || !(mods & KMOD_ALT)) &&
             !lb_chat_is_open() && !ImGui::GetIO().WantTextInput && !v2_takes_key(event) &&
             (alt_enter || (!lb_binding_key_bit(scan) &&
@@ -14874,6 +14890,10 @@ extern "C" bool lb_overlay_event(const SDL_Event* event) {
                 g_set.fit_small_maps = !g_set.fit_small_maps;
                 if (g_set.fit_small_maps) g_set.pixel_scale = 1.0f;
                 fit_notice_until = SDL_GetTicks64() + 1400;
+                return true;
+            }
+            if (k == SDLK_F7 && !(mods & KMOD_SHIFT) && lb_net_guest_state() <= 0) {
+                collection_open = !collection_open;
                 return true;
             }
             if (alt_enter || k == SDLK_F11) {
@@ -15056,6 +15076,9 @@ extern "C" bool lb_overlay_event(const SDL_Event* event) {
 extern "C" int lb_overlay_shown(void) { return g_visible ? 1 : 0; }
 
 extern "C" bool lb_overlay_wants_mouse(void) {
+#ifdef LB_LINUX_DESKTOP
+    if (collection_open) return true;
+#endif
     return g_ready && ImGui::GetIO().WantCaptureMouse;
 }
 
