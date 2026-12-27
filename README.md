@@ -149,6 +149,11 @@ made from the dumps, so it is never committed and only goes into releases.
 
 ### Building on Linux
 
+For the optional fullscreen layouts, campaign panel, high-refresh rendering
+and fast-forward audio, see the [Linux desktop guide](port/runner/linux/README.md).
+The desktop build uses `./port/build-linux.sh --desktop` and requires SoundTouch.
+The standard Linux build below remains available.
+
 `port/build-linux.sh`, contributed by **GemmaTarnished**, builds a native Linux
 version. It was tested on Ubuntu 22.04 and Linux Mint 22.3. Other distributions
 are untested. It needs:
