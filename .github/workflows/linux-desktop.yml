@@ -1,0 +1,68 @@
+name: Linux desktop
+
+on:
+  pull_request:
+    paths:
+      - "port/runner/**"
+      - "port/build-linux.sh"
+      - ".github/workflows/linux-desktop.yml"
+  push:
+    branches: [main]
+    paths:
+      - "port/runner/**"
+      - "port/build-linux.sh"
+      - ".github/workflows/linux-desktop.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  runner:
+    name: Runner checks / ${{ matrix.os }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: Arch Linux
+            image: archlinux:base-devel
+          - os: Ubuntu 24.04
+            image: ubuntu:24.04
+          - os: Debian 12
+            image: debian:bookworm-slim
+    container: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install compiler and development headers
+        run: |
+          if command -v pacman >/dev/null; then
+            pacman -Syu --noconfirm --needed clang curl git pkgconf python sdl2-compat soundtouch unzip
+          else
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+              ca-certificates clang curl g++ git libsdl2-dev libsoundtouch-dev pkg-config python3 unzip
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Fetch the same public sources as the desktop build
+        run: |
+          cd "$RUNNER_TEMP"
+          url=https://github.com/AgitationSkeleton/legobattles-pc/releases/download/v0.4.32
+          curl -fsSL --retry 3 "$url/LegoBattles-PC-0.4.32-runner-source.zip" -o runner.zip
+          echo "d2a5e49d5cf3dee8478996343bb64e096b5e6e1273802d202aae1cd7ed746dbf  runner.zip" | sha256sum -c -
+          unzip -q runner.zip
+          git init -q imgui
+          git -C imgui fetch -q --depth 1 https://github.com/ocornut/imgui.git fd13a1e8923a0a7077b404fc36fd063b25a0c0b5
+          git -C imgui checkout -q --detach FETCH_HEAD
+      - name: Test motion, compositing, audio and source integration
+        run: |
+          port/runner/tests/linux.sh \
+            "$RUNNER_TEMP/LegoBattles-PC-0.4.32-runner-source" "$RUNNER_TEMP/imgui"
