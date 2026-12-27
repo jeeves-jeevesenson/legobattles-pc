@@ -9,6 +9,7 @@ import argparse
 import shutil
 from pathlib import Path
 
+import decode
 import runtime
 
 PORT = Path(__file__).resolve().parents[1]
@@ -27,6 +28,7 @@ def assemble(tree: Path) -> None:
         subdir = "vendor/melonds" if name == "lb_hires_soft.inc" else "src"
         shutil.copyfile(PORT / "src" / name, runner / subdir / name)
 
+    decode.apply(tree)
     runtime.apply(tree)
 
     with cmake.open("a", encoding="utf-8") as config:
