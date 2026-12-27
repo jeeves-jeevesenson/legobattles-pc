@@ -11,12 +11,14 @@ from pathlib import Path
 
 import decode
 import display
+import audio
 import runtime
 
 PORT = Path(__file__).resolve().parents[1]
 SOURCES = (
     "lb_overlay.cpp",
     "lb_display.inc",
+    "lb_turbo.inc",
     "lb_visuals.cpp",
 )
 
@@ -33,12 +35,16 @@ def assemble(tree: Path) -> None:
 
     decode.apply(tree)
     display.apply(tree)
+    audio.apply(tree)
     runtime.apply(tree)
 
     with cmake.open("a", encoding="utf-8") as config:
         config.write("""
 # Linux desktop extensions are isolated to the runner target.
 target_compile_definitions(nds_runner PRIVATE LB_LINUX_DESKTOP=1)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SOUNDTOUCH REQUIRED IMPORTED_TARGET soundtouch)
+target_link_libraries(nds_runner PRIVATE PkgConfig::SOUNDTOUCH)
 """)
 
 

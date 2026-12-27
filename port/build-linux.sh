@@ -86,6 +86,10 @@ if [ "$DESKTOP" = 1 ]; then
     if [ -n "${NDSRECOMP:-}" ] && [ -z "${LB_RUNNER_TREE:-}" ]; then
         die "--desktop requires the release runner. Unset NDSRECOMP or use LB_RUNNER_TREE."
     fi
+    command -v pkg-config >/dev/null && pkg-config --exists soundtouch ||
+        die "--desktop needs SoundTouch development files and pkg-config"
+    pkg-config --atleast-version=2.0.18 sdl2 ||
+        die "--desktop needs SDL2 2.0.18 or newer (or sdl2-compat)"
     command -v sha256sum >/dev/null || die "--desktop needs sha256sum"
 fi
 for tool in gcc g++ cmake make python3 sha1sum; do
