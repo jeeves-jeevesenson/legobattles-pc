@@ -153,6 +153,19 @@ struct Work {
     int out_w = 0, out_h = 0;
     unsigned gen = 0;
     bool started = false;
+#ifdef LB_LINUX_DESKTOP
+    std::thread thread;
+    bool stopping = false;
+
+    ~Work() {
+        {
+            std::lock_guard<std::mutex> lock(mu);
+            stopping = true;
+        }
+        cv.notify_one();
+        if (thread.joinable()) thread.join();
+    }
+#endif
 } g_work;
 
 void worker() {
@@ -165,7 +178,12 @@ void worker() {
         bool upscale;
         {
             std::unique_lock<std::mutex> lk(g_work.mu);
+#ifdef LB_LINUX_DESKTOP
+            g_work.cv.wait(lk, [] { return g_work.in_ready || g_work.stopping; });
+            if (g_work.stopping) return;
+#else
             g_work.cv.wait(lk, [] { return g_work.in_ready; });
+#endif
             in.swap(g_work.in);
             g_work.in_ready = false;
             upscale = g_work.in_upscale;
@@ -304,7 +322,11 @@ extern "C" void lb_visuals_top_frame(const uint32_t* top, int w) {
     g_work.in_upscale = upscale;
     if (!g_work.started) {
         g_work.started = true;
+#ifdef LB_LINUX_DESKTOP
+        g_work.thread = std::thread(worker);
+#else
         std::thread(worker).detach();
+#endif
     }
     g_work.cv.notify_one();
 }

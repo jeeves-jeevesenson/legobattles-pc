@@ -9,9 +9,11 @@ import argparse
 import shutil
 from pathlib import Path
 
+import runtime
+
 PORT = Path(__file__).resolve().parents[1]
 SOURCES = (
-    # Port-owned source files are added here alongside their desktop hooks.
+    "lb_visuals.cpp",
 )
 
 
@@ -24,6 +26,8 @@ def assemble(tree: Path) -> None:
     for name in SOURCES:
         subdir = "vendor/melonds" if name == "lb_hires_soft.inc" else "src"
         shutil.copyfile(PORT / "src" / name, runner / subdir / name)
+
+    runtime.apply(tree)
 
     with cmake.open("a", encoding="utf-8") as config:
         config.write("""
