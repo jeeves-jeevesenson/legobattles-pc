@@ -10,10 +10,13 @@ import shutil
 from pathlib import Path
 
 import decode
+import display
 import runtime
 
 PORT = Path(__file__).resolve().parents[1]
 SOURCES = (
+    "lb_overlay.cpp",
+    "lb_display.inc",
     "lb_visuals.cpp",
 )
 
@@ -29,6 +32,7 @@ def assemble(tree: Path) -> None:
         shutil.copyfile(PORT / "src" / name, runner / subdir / name)
 
     decode.apply(tree)
+    display.apply(tree)
     runtime.apply(tree)
 
     with cmake.open("a", encoding="utf-8") as config:

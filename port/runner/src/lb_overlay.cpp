@@ -7391,7 +7391,13 @@ static bool top_own_wanted() {
 }
 extern "C" int lb_setting_top_own_window(void) { return top_own_wanted() ? 1 : 0; }
 
+#ifdef LB_LINUX_DESKTOP
+#include "lb_display.inc"
+#endif
 static void top_own_destroy() {
+#ifdef LB_LINUX_DESKTOP
+    RestoreDesktopGL restore;
+#endif
     if (g_top_wtex) { SDL_DestroyTexture(g_top_wtex); g_top_wtex = nullptr; }
     g_top_wtex_w = g_top_wtex_h = 0;
     if (g_top_wren) { SDL_DestroyRenderer(g_top_wren); g_top_wren = nullptr; }
@@ -7403,6 +7409,9 @@ static void top_own_destroy() {
 static bool top_own_create(SDL_Renderer* main_ren) {
     int disp = g_main_window ? SDL_GetWindowDisplayIndex(g_main_window) : 0;
     if (disp < 0) disp = 0;
+#ifdef LB_LINUX_DESKTOP
+    if (dual_active) disp = other_monitor;
+#endif
     int w = g_top_w * 2, h = g_top_h * 2;
     int x = SDL_WINDOWPOS_UNDEFINED, y = SDL_WINDOWPOS_UNDEFINED;
     SDL_Rect b{};
@@ -7418,8 +7427,19 @@ static bool top_own_create(SDL_Renderer* main_ren) {
         if (b.w > 0) x = b.x + std::max(0, b.w - w - 40);
     }
     SDL_SetHint(SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN, "1");
+#ifdef LB_LINUX_DESKTOP
+    Uint32 flags = g_set.top_win_fixed ? 0 : SDL_WINDOW_RESIZABLE;
+    if (dual_active) {
+        if (SDL_GetDisplayBounds(disp, &b) == 0) {
+            w = b.w; h = b.h; x = b.x; y = b.y;
+        }
+        flags = SDL_WINDOW_BORDERLESS | SDL_WINDOW_RESIZABLE;
+    }
+    g_top_win = SDL_CreateWindow("LEGO Battles - Top Screen", x, y, w, h, flags);
+#else
     g_top_win = SDL_CreateWindow("LEGO Battles - Top Screen", x, y, w, h,
                                  g_set.top_win_fixed ? 0 : SDL_WINDOW_RESIZABLE);
+#endif
     SDL_SetHint(SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN, "0");
     if (!g_top_win) {
         std::fprintf(stderr, "[lb_topwin] window failed: %s\n", SDL_GetError());
@@ -7430,7 +7450,13 @@ static bool top_own_create(SDL_Renderer* main_ren) {
     SDL_RendererInfo ri{};
     const bool gl = SDL_GetRendererInfo(main_ren, &ri) == 0 && ri.name &&
                     std::strstr(ri.name, "opengl") != nullptr;
+#ifdef LB_LINUX_DESKTOP
+    // Dual fullscreen restores the frontend GL context in top_own_draw.
+    if (!gl || dual_active)
+        g_top_wren = SDL_CreateRenderer(g_top_win, -1, SDL_RENDERER_ACCELERATED);
+#else
     g_top_wren = gl ? nullptr : SDL_CreateRenderer(g_top_win, -1, SDL_RENDERER_ACCELERATED);
+#endif
     if (!g_top_wren) g_top_wren = SDL_CreateRenderer(g_top_win, -1, SDL_RENDERER_SOFTWARE);
     if (!g_top_wren) {
         std::fprintf(stderr, "[lb_topwin] renderer failed: %s\n", SDL_GetError());
@@ -7438,6 +7464,15 @@ static bool top_own_create(SDL_Renderer* main_ren) {
         g_top_win = nullptr;
         return false;
     }
+#ifdef LB_LINUX_DESKTOP
+    if (dual_active) {
+        if (!make_full(g_top_win, other_monitor)) {
+            top_own_destroy();
+            return false;
+        }
+        SDL_RaiseWindow(g_main_window);
+    }
+#endif
     g_top_win_id = SDL_GetWindowID(g_top_win);
     std::fprintf(stderr, "[lb_topwin] opened %dx%d at %d,%d\n", w, h, x, y);
     return true;
@@ -7529,11 +7564,23 @@ static bool v2_live_box(float* ax, float* ay, float* bx, float* by) {
 }
 
 static void top_own_draw(SDL_Renderer* main_ren, const void* src) {
+#ifdef LB_LINUX_DESKTOP
+    RestoreDesktopGL restore;
+#endif
     if (!g_top_win && !top_own_create(main_ren)) {
+#ifdef LB_LINUX_DESKTOP
+        if (dual_active) {
+            request_layout(DesktopLayout::Full);
+            return;
+        }
+#endif
         g_set.top_own_window = false;   // could not open: back to the panel
         g_top_env_off = true;
         return;
     }
+#ifdef LB_LINUX_DESKTOP
+    if (!dual_active)
+#endif
     {   // SG-0147: the fixed size, applied as it is changed (and released when off).
         static int applied_w = -1, applied_h = -1;
         static bool applied_fixed = false;
@@ -7607,6 +7654,12 @@ static bool top_own_event(const SDL_Event* e) {
     case SDL_WINDOWEVENT:
         if (e->window.windowID != g_top_win_id) return false;
         if (e->window.event == SDL_WINDOWEVENT_CLOSE) {
+#ifdef LB_LINUX_DESKTOP
+            if (dual_active) {
+                request_layout(DesktopLayout::Full);
+                return true;
+            }
+#endif
             g_set.top_own_window = false;   // the panel returns to the game window
             g_top_env_off = true;
             top_own_destroy();
@@ -8732,16 +8785,31 @@ void draw_top_screen(SDL_Renderer* renderer) {
     v2_send_tick();   // docs/506
     // SG-0072: the window follows the setting, the overlay checkbox, and
     // Enhanced. Not wanted: closed. Wanted but the panel is hidden: hidden.
+#ifdef LB_LINUX_DESKTOP
+    const bool own = dual_active || (desktop_layout == DesktopLayout::Window &&
+                                    top_own_wanted() && g_set.enhanced);
+    const bool show = dual_active || g_top_visible;
+    if (g_top_win) {
+        if (!own) top_own_destroy();
+        else if (!show) SDL_HideWindow(g_top_win);
+    }
+    if (!show || !g_top_pixels || g_top_w <= 0 || g_top_h <= 0) return;
+#else
     const bool own = top_own_wanted() && g_set.enhanced;
     if (g_top_win) {
         if (!own) top_own_destroy();
         else if (!g_top_visible) SDL_HideWindow(g_top_win);
     }
     if (!g_top_visible || !g_top_pixels || g_top_w <= 0 || g_top_h <= 0) return;
+#endif
     // DS Vanilla shows the top screen above the bottom one already.
     if (!g_set.enhanced) return;
     // docs/506: a film in the cutscene theatre is already in the main window.
+#ifdef LB_LINUX_DESKTOP
+    if (lb_visuals_theatre_active() && !dual_active) return;
+#else
     if (lb_visuals_theatre_active()) return;
+#endif
 
     if (!g_top_tex || g_top_tex_w != g_top_w || g_top_tex_h != g_top_h) {
         if (g_top_tex) SDL_DestroyTexture(g_top_tex);
@@ -10169,10 +10237,23 @@ struct MenuHeader { const char* label; std::vector<MenuSection> sections; };
 
 void section_windows() {
     if (!tab_begin("Windows")) return;
+#ifdef LB_LINUX_DESKTOP
+    desktop_controls();
+    ImGui::BeginDisabled(dual_active);
+#endif
     ImGui::Checkbox("Show the top screen overlay", &g_top_visible);
+#ifdef LB_LINUX_DESKTOP
+    ImGui::EndDisabled();
+#endif
         badge(WIRED);   // g_top_visible gates draw_top_screen
     // SG-0072: the panel as its own OS window.
+#ifdef LB_LINUX_DESKTOP
+    ImGui::BeginDisabled(desktop_layout != DesktopLayout::Window);
+#endif
     ImGui::Checkbox("Top Screen in its own window", &g_set.top_own_window);
+#ifdef LB_LINUX_DESKTOP
+    ImGui::EndDisabled();
+#endif
     badge(WIRED);
     if (g_set.top_own_window) g_top_env_off = false;
     help("Moves the Top Screen panel out of the game window into a window of\n"
@@ -10182,7 +10263,11 @@ void section_windows() {
          "shape. Closing that window puts the panel back. Enhanced only.");
     // SG-0147: that window at a size of the player's choosing.
     {
+#ifdef LB_LINUX_DESKTOP
+        ImGui::BeginDisabled(desktop_layout != DesktopLayout::Window || !g_set.top_own_window);
+#else
         ImGui::BeginDisabled(!g_set.top_own_window);
+#endif
         ImGui::Checkbox("Fixed Top Screen Window Size", &g_set.top_win_fixed);
         help("Keeps the Top Screen window at the size chosen here, and stops\n"
              "it being resized by dragging its edges. Off, it resizes freely.");
@@ -11463,6 +11548,9 @@ void upd_startup_tick() {
 void tab_general() {
     if (!tab_begin("General")) return;
     guide("Version, updates and Discord status.");
+#ifdef LB_LINUX_DESKTOP
+    ImGui::TextUnformatted("F11   Fullscreen     F10   Dual fullscreen     Shift+F10   Swap displays");
+#endif
     ImGui::Text("Version: %s", lb_port_version());
     ImGui::Spacing();
     UpdateInfo u;
@@ -13876,6 +13964,10 @@ extern "C" void lb_overlay_draw(SDL_Window* window, SDL_Renderer* renderer) {
                          (int)g_wide_field, (int)g_top_visible, g_top_w, g_top_h);
     }
     if (!window || !renderer) return;
+#ifdef LB_LINUX_DESKTOP
+    if (window != g_main_window) display_dirty = true;
+    if (g_ready) display_tick(window);
+#endif
     g_main_window = window;   // SG-0072
     g_maps_ren = renderer;   // docs/431
     // SG-0130: the fixed window size. Applied when it is turned on or its size
@@ -13885,7 +13977,11 @@ extern "C" void lb_overlay_draw(SDL_Window* window, SDL_Renderer* renderer) {
         static bool was_on = false;
         static int at_w = 0, at_h = 0;
         static const bool env_size = std::getenv("LB_WINDOW") != nullptr;
+#ifdef LB_LINUX_DESKTOP
+        const bool on = desktop_layout == DesktopLayout::Window && g_set.fixed_window && !env_size;
+#else
         const bool on = g_set.fixed_window && !env_size;
+#endif
         const int fw = std::clamp(g_set.fixed_window_w, 256, 7680);
         const int fh = std::clamp(g_set.fixed_window_h, 192, 4320);
         if (on && (!was_on || fw != at_w || fh != at_h)) {
@@ -14539,6 +14635,11 @@ bool quick_event(const SDL_Event* event, const ImGuiIO& io) {
 
 extern "C" bool lb_overlay_event(const SDL_Event* event) {
     if (!g_ready || !event) return false;
+#ifdef LB_LINUX_DESKTOP
+    if (event->type == SDL_DISPLAYEVENT &&
+        (event->display.event == SDL_DISPLAYEVENT_CONNECTED ||
+         event->display.event == SDL_DISPLAYEVENT_DISCONNECTED)) display_dirty = true;
+#endif
     if (top_own_event(event)) return true;   // SG-0072: the Top Screen window
 
     // docs/415: the text event of the key that opened the chat comes after its
@@ -14702,6 +14803,33 @@ extern "C" bool lb_overlay_event(const SDL_Event* event) {
             return true;
         }
 
+#ifdef LB_LINUX_DESKTOP
+        // Rebinding, chat, and custom battle commands have priority.
+        const int scan = event->key.keysym.scancode;
+        const int mods = event->key.keysym.mod;
+        const bool alt_enter = k == SDLK_RETURN && (mods & KMOD_ALT);
+        if ((alt_enter || (k >= SDLK_F10 && k <= SDLK_F11)) &&
+            !(mods & (KMOD_CTRL | KMOD_GUI)) && (alt_enter || !(mods & KMOD_ALT)) &&
+            !lb_chat_is_open() && !ImGui::GetIO().WantTextInput && !v2_takes_key(event) &&
+            (alt_enter || (!lb_binding_key_bit(scan) &&
+                           (!g_set.quick_keys || std::find(g_set.quick_bind, g_set.quick_bind + 12, scan) ==
+                                                 g_set.quick_bind + 12)))) {
+            if (alt_enter || k == SDLK_F11) {
+                request_layout(desktop_layout == DesktopLayout::Window ? DesktopLayout::Full
+                                                                        : DesktopLayout::Window);
+                return true;
+            }
+            if (k == SDLK_F10) {
+                const bool can_split = other_monitor >= 0 && g_set.enhanced;
+                if (mods & KMOD_SHIFT) {
+                    if (can_split) request_layout(DesktopLayout::Dual, true);
+                } else {
+                    request_layout(dual_active || !can_split ? DesktopLayout::Full : DesktopLayout::Dual);
+                }
+                return true;
+            }
+        }
+#endif
         // SG-0027: F5 pause/resume, F6 one frame while paused. Offline only,
         // and not when the key is bound to a DS button.
         if (g_set.tas_keys && (k == SDLK_F5 || k == SDLK_F6) &&
@@ -16682,6 +16810,9 @@ extern "C" void lb_overlay_shutdown(void) {
     // enough for the guard, but a stale 0-size pair is the honest state after
     // the texture it described is gone.
     top_own_destroy();   // SG-0072
+#ifdef LB_LINUX_DESKTOP
+    g_main_window = nullptr;
+#endif
     if (g_top_tex) { SDL_DestroyTexture(g_top_tex); g_top_tex = nullptr; }
     if (g_field_tex) { SDL_DestroyTexture(g_field_tex); g_field_tex = nullptr; }
     if (g_wide_tex) { SDL_DestroyTexture(g_wide_tex); g_wide_tex = nullptr; }
