@@ -4275,7 +4275,12 @@ void widget_rect_observer(void) {
             const int y0 = (int16_t)bus_read_u16(rec + 4u) + gy + m[1] * 8;
             const int y1 = (int16_t)bus_read_u16(rec + 8u) + gy + m[3] * 8;
             int x = (int)g_cpu.R[2], y = (int)g_cpu.R[3];
-            const int r = lb_hud_hit_unmap(x0, y0, x1, y1, &x, &y);
+            int r = lb_hud_hit_unmap(x0, y0, x1, y1, &x, &y);
+#ifdef LB_LINUX_DESKTOP
+            // The placement tick stays on the map when the palette moves.
+            // Test its original position unless a moved button is in front.
+            if (r && w == bus_read_u32(kCheckmarkPtr)) r = r < 0 ? 0 : -1;
+#endif
             // LB_HUDHITLOG=1: every answer that is not "as stock", capped.
             static const bool hitlog = std::getenv("LB_HUDHITLOG") != nullptr;
             static unsigned said = 0;

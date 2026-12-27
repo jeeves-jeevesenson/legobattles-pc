@@ -12,6 +12,9 @@ from pathlib import Path
 import decode
 import display
 import audio
+import view
+import coverage
+import terrain
 import runtime
 
 PORT = Path(__file__).resolve().parents[1]
@@ -19,6 +22,12 @@ SOURCES = (
     "lb_overlay.cpp",
     "lb_display.inc",
     "lb_turbo.inc",
+    "lb_widemap.cpp",
+    "lb_patches.cpp",
+    "lb_hud.cpp",
+    "lb_hires_front.inc",
+    "lb_hires_soft.inc",
+    "lb_pace.inc",
     "lb_visuals.cpp",
 )
 
@@ -36,6 +45,9 @@ def assemble(tree: Path) -> None:
     decode.apply(tree)
     display.apply(tree)
     audio.apply(tree)
+    view.apply(tree)
+    coverage.apply(tree)
+    terrain.apply_map(tree)
     runtime.apply(tree)
 
     with cmake.open("a", encoding="utf-8") as config:

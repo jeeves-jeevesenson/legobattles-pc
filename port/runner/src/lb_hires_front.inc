@@ -13,9 +13,24 @@ extern "C" void nds_gpu3d_set_hi_scale(int n);
 extern "C" bool nds_gpu2d_hi_frame(const uint32_t** px, int* w, int* h,
                                    int* n);
 
+#ifdef LB_LINUX_DESKTOP
+extern "C" int lb_auto_quality();
+#include "lb_pace.inc"
+#endif
 static void lb_hires_prepare() {
+#ifdef LB_LINUX_DESKTOP
+    int n = lb_setting_enhanced() ? lb_setting_res3d() : 1;
+    const int w = nds_gpu3d_output_width(), h = nds_gpu3d_output_height();
+    // Request the largest supported scale rather than dropping straight
+    // to native if the requested size exceeds the software renderer.
+    const long long budget = lb_auto_quality() ? 4250000LL : 12000000LL;
+    while (n > 1 && (w * n > 6144 || h * n > 3072 || 1LL * w * h * n * n > budget))
+        --n;
+    nds_gpu3d_set_hi_scale(model_budget(n, w, h));
+#else
     const int n = lb_setting_enhanced() ? lb_setting_res3d() : 1;
     nds_gpu3d_set_hi_scale(n);
+#endif
 }
 
 static SDL_Texture* lb_hi_tex = nullptr;
@@ -30,8 +45,15 @@ static bool lb_hires_present_field(FrontendPresentation& presentation,
     const uint32_t* px = nullptr;
     int w = 0, h = 0, n = 1;
     if (!nds_gpu2d_hi_frame(&px, &w, &h, &n) || !px || w <= 0 || h <= 0 ||
-        n < 2)
+        n < 2) {
+#ifdef LB_LINUX_DESKTOP
+        model_tick(false);
+#endif
         return false;
+    }
+#ifdef LB_LINUX_DESKTOP
+    model_tick(true);
+#endif
     SDL_Renderer* r = presentation.renderers[1];
     if (!r) return false;
     if (!lb_hi_tex || lb_hi_renderer != r || lb_hi_tw != w ||

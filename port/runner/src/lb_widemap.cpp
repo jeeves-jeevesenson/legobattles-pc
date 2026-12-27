@@ -5854,6 +5854,11 @@ void fx_grade(uint32_t dispcnt, int cam_tx, int cam_ty) {
 // the camera delta, so the cells are taken at x + (render - bg), which is
 // exact whenever the two agree and follows the icon when they do not.
 std::vector<std::pair<int, int>> g_ui_punch;   // (trow, htile), next fill
+#ifdef LB_LINUX_DESKTOP
+// Keep each cell's real fog in g_ext2. A legacy row without renderer
+// coverage can still use the command icon's coarse hole for this fill.
+uint8_t g_ui_fallback[kExtRows][kExtCols];
+#endif
 uint64_t g_ui_punch_sig = 0;
 unsigned g_ui_punch_cells = 0, g_ui_punch_frames = 0;
 // docs/348: the current g_ext2 came from the cartridge's own rule (so its
@@ -6006,6 +6011,9 @@ void fill_fog_for(int cam_tx, int cam_ty) {
                 }
                 g_ext2[trow - kExtRowLo][h - kExtLo] =
                     uint16_t(t[py * 3 + floor_mod(ac, 3)]);
+#ifdef LB_LINUX_DESKTOP
+                g_ui_fallback[trow - kExtRowLo][h - kExtLo] = 0;
+#endif
                 // BG3's widened entry: the port's own transparent marker for
                 // ground the game is hiding (see kShroudTile); only read while
                 // a building is being placed.
@@ -6019,7 +6027,11 @@ void fill_fog_for(int cam_tx, int cam_ty) {
             if (c.first < bd.rlo || c.first > bd.rhi ||
                 c.second < bd.hlo || c.second > bd.hhi)
                 continue;
+#ifdef LB_LINUX_DESKTOP
+            g_ui_fallback[c.first - kExtRowLo][c.second - kExtLo] = 1;
+#else
             g_ext2[c.first - kExtRowLo][c.second - kExtLo] = kClearTile;
+#endif
         }
         g_ext2_valid = true;
         g_ext3_valid = true;
@@ -6515,7 +6527,13 @@ extern "C" int lb_widemap_extends(int bg) {
 // The fog entry for a widened column: the shroud metatile's tile for this
 // phase where the map-space record says the player has not seen this tile, and
 // 0 (transparent) where it has, so the widened terrain shows through.
+#ifdef LB_LINUX_DESKTOP
+extern "C" int lb_hud_icon_only(int cx, int cy);
+extern "C" int lb_widemap_fog(int htile, int trow, int gy, uint16_t* out,
+                              bool pixel_fog) {
+#else
 extern "C" int lb_widemap_fog(int htile, int trow, int gy, uint16_t* out) {
+#endif
     if (!g_ext2_valid) return 0;
     if (guest_cell(htile, gy)) {
         // docs/348: THE ONE PLACE A NATIVE CELL IS SUBSTITUTED. The cartridge
@@ -6528,7 +6546,12 @@ extern "C" int lb_widemap_fog(int htile, int trow, int gy, uint16_t* out) {
         const int cy = trow - g_fill_parity;
         if (g_ext2_exact && g_fill_parity >= 0 && cy >= 0 && cy < 24 &&
             ((g_ui_snap[cy] >> htile) & 1u) &&
+#ifdef LB_LINUX_DESKTOP
+            (lb_hud_refog_cell(htile, cy) ||
+             (pixel_fog && lb_hud_icon_only(htile, cy))) &&
+#else
             lb_hud_refog_cell(htile, cy) &&
+#endif
             !ext_out_of_range(htile, trow)) {
             *out = g_ext2[trow - kExtRowLo][htile - kExtLo];
             return 1;
@@ -6567,7 +6590,15 @@ extern "C" int lb_widemap_fog(int htile, int trow, int gy, uint16_t* out) {
         }();
         if (blank) { *out = 0u; return 1; }
     }
+#ifdef LB_LINUX_DESKTOP
+    if (!pixel_fog && g_ext2_exact &&
+        g_ui_fallback[trow - kExtRowLo][htile - kExtLo])
+        *out = kClearTile;
+    else
+        *out = g_ext2[trow - kExtRowLo][htile - kExtLo];
+#else
     *out = g_ext2[trow - kExtRowLo][htile - kExtLo];
+#endif
     // WHAT THIS ACTUALLY SERVES, per band. The table holds fog for 16829 of
     // its 25561 band entries and the picture shows none in the band, so the
     // question is which cells the surface asks for and what they get. Counted

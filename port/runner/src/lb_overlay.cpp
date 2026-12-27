@@ -615,6 +615,10 @@ bool card_tint = false;
     // Team Builder's enemy team) and Randomizer. Off: the game's six.
     bool extra_opponents = true;
     // The audit of always-on changes (2026-11-01): each now a setting, on.
+#ifdef LB_LINUX_DESKTOP
+    bool fit_small_maps = true;
+    bool auto_quality = true;
+#endif
     bool wheel_zoom = true;          // the mouse wheel sets Magnification
     bool lobby_map_fix = true;       // docs/455: the lobby's map label follows the map
     bool lobby_server_label = true;  // SG-0029: "Game Lobby (server)" while hosting/joined
@@ -697,6 +701,9 @@ bool card_tint = false;
     char room_code[8] = "";
 };
 Settings g_set;
+#ifdef LB_LINUX_DESKTOP
+static Uint64 fit_notice_until = 0;
+#endif
 
 // SG-0155: TOURNAMENT RULES. On, every option that changes the game (the ones
 // a host sends its players: the rule flags, the second rule flags, the
@@ -1167,6 +1174,10 @@ static std::string settings_text() {
                   g_set.extra_opponents ? "true" : "false"); o += buf;   // docs/384
     json_put_str(o, "custom_names", g_set.custom_names, true);   // SG-0128
     std::snprintf(buf, sizeof buf, "  \"wheel_zoom\": %s,\n", g_set.wheel_zoom ? "true" : "false"); o += buf;
+#ifdef LB_LINUX_DESKTOP
+    std::snprintf(buf, sizeof buf, "  \"fit_small_maps\": %s,\n", g_set.fit_small_maps ? "true" : "false"); o += buf;
+    std::snprintf(buf, sizeof buf, "  \"auto_quality\": %s,\n", g_set.auto_quality ? "true" : "false"); o += buf;
+#endif
     std::snprintf(buf, sizeof buf, "  \"lobby_map_fix\": %s,\n", g_set.lobby_map_fix ? "true" : "false"); o += buf;
     std::snprintf(buf, sizeof buf, "  \"lobby_server_label\": %s,\n",
                   g_set.lobby_server_label ? "true" : "false"); o += buf;
@@ -1530,6 +1541,10 @@ extern "C" void lb_settings_load(void) {
     json_get_int(s, "default_opponent", &g_set.default_opponent);   // docs/392
     json_get_bool(s, "extra_opponents", &g_set.extra_opponents);     // docs/384
     json_get_bool(s, "wheel_zoom", &g_set.wheel_zoom);
+#ifdef LB_LINUX_DESKTOP
+    json_get_bool(s, "fit_small_maps", &g_set.fit_small_maps);
+    json_get_bool(s, "auto_quality", &g_set.auto_quality);
+#endif
     json_get_str(s, "custom_names", g_set.custom_names, sizeof g_set.custom_names);   // SG-0128
     json_get_bool(s, "lobby_map_fix", &g_set.lobby_map_fix);
     json_get_bool(s, "lobby_server_label", &g_set.lobby_server_label);
@@ -2178,10 +2193,20 @@ void tab_display() {
     {
         const char* res[] = {"Native", "2x", "3x", "4x"};
         slider_width();
+#ifdef LB_LINUX_DESKTOP
+        ImGui::Combo("Maximum 3D resolution", &g_set.res3d, res, IM_ARRAYSIZE(res));
+        help("Draw ships, siege engines and other models at a higher resolution in Enhanced mode.\n"
+             "Higher scales take more time. Sprites keep their original resolution.");
+        badge(WIRED);
+        ImGui::Checkbox("Adaptive 3D resolution", &g_set.auto_quality);
+        help("Reduce the scale when zoomed out or when rendering falls behind.\n"
+             "Changing zoom lets the renderer try the higher scale again.");
+#else
         ImGui::Combo("3D resolution", &g_set.res3d, res, IM_ARRAYSIZE(res));
         help("Draws the 3D models (ships, siege, specials) at a higher\n"
              "resolution so they stay sharp in a large window.\n"
              "2x is free; higher costs speed. Needs Enhanced mode. Only you see it.");
+#endif
         badge(WIRED);
     }
 
@@ -2231,8 +2256,17 @@ void tab_display() {
     //     whatever does fit. At the old default of 4.0 that made several window
     //     sizes show the SAME field at different zooms -- the fault,
     //     and the reason the field-of-view readout below sits beside this.
+#ifdef LB_LINUX_DESKTOP
+    help("How big each game pixel is drawn. A bigger window shows more\n"
+         "of the map, up to 1728 by 768 game pixels depending on aspect ratio.");
+    badge(WIRED);
+    ImGui::Checkbox("Fit small maps (F8)", &g_set.fit_small_maps);
+    help("Fit the whole mission into the window when zooming out. Unused space\n"
+         "appears around the map. Disable to fill the screen. Offline Enhanced mode only.");
+#else
     help("How big each game pixel is drawn. A bigger window shows more\n"
          "of the map. Limits: 1024x512 game pixels max, 256x192 min.");
+#endif
     badge(WIRED);
     ImGui::Checkbox("Mouse Wheel Zooms", &g_set.wheel_zoom);
     help("Turning the mouse wheel over the battlefield changes Magnification.");
@@ -2253,9 +2287,17 @@ void tab_display() {
                         "%.2fx / %.2fx the DS's view",
                         gw, gh, (double)fw / (double)gw,
                         (double)gw / 256.0, (double)gh / 192.0);
+#ifdef LB_LINUX_DESKTOP
+            int ww = 0, wh = 0;
+            if (lb_world_extent(&ww, &wh) && (gw >= ww || gh >= wh))
+                ImGui::TextDisabled("  At the mission boundary. F8 switches between fit and fill.");
+            else if (gw >= 1728 || gh >= 768)
+                ImGui::TextDisabled("  At the renderer limit for this aspect ratio.");
+#else
             if (gw >= 1024 || gh >= 512)
                 ImGui::TextDisabled("  at the 1024x512 limit: a larger "
                                     "window now just scales up.");
+#endif
         }
     }
     ImGui::Spacing();
@@ -11549,6 +11591,7 @@ void tab_general() {
     if (!tab_begin("General")) return;
     guide("Version, updates and Discord status.");
 #ifdef LB_LINUX_DESKTOP
+    ImGui::TextUnformatted("F8    Fit map or fill screen");
     ImGui::TextUnformatted("F11   Fullscreen     F10   Dual fullscreen     Shift+F10   Swap displays");
 #endif
     ImGui::Text("Version: %s", lb_port_version());
@@ -14236,6 +14279,18 @@ extern "C" void lb_overlay_draw(SDL_Window* window, SDL_Renderer* renderer) {
     draw_gold_panel();   // SG-0036
     draw_lobby_server_label();   // SG-0029
     draw_tas_label();            // SG-0027
+#ifdef LB_LINUX_DESKTOP
+    if (SDL_GetTicks64() < fit_notice_until) {
+        const char* text = g_set.fit_small_maps ? "F8   Fit small maps" : "F8   Fill screen";
+        const ImVec2 ts = ImGui::CalcTextSize(text);
+        const ImVec2 win = ImGui::GetIO().DisplaySize;
+        const float x = (win.x - ts.x) / 2, y = win.y - ts.y - 26;
+        ImDrawList* fg = ImGui::GetForegroundDrawList();
+        fg->AddRectFilled(ImVec2(x - 12, y - 7), ImVec2(x + ts.x + 12, y + ts.y + 7),
+                          IM_COL32(16, 18, 25, 225), 6.f);
+        fg->AddText(ImVec2(x, y), IM_COL32(255, 255, 255, 255), text);
+    }
+#endif
     // SG-0016: while Skip the intro screens fast-forwards the boot logos (they
     // ignore input and run on the game's own timers, so the boot is only run
     // faster), cover the window, so the player sees a short loading screen
@@ -14808,12 +14863,19 @@ extern "C" bool lb_overlay_event(const SDL_Event* event) {
         const int scan = event->key.keysym.scancode;
         const int mods = event->key.keysym.mod;
         const bool alt_enter = k == SDLK_RETURN && (mods & KMOD_ALT);
-        if ((alt_enter || (k >= SDLK_F10 && k <= SDLK_F11)) &&
+        if ((alt_enter || (k >= SDLK_F8 && k <= SDLK_F11)) &&
             !(mods & (KMOD_CTRL | KMOD_GUI)) && (alt_enter || !(mods & KMOD_ALT)) &&
             !lb_chat_is_open() && !ImGui::GetIO().WantTextInput && !v2_takes_key(event) &&
             (alt_enter || (!lb_binding_key_bit(scan) &&
                            (!g_set.quick_keys || std::find(g_set.quick_bind, g_set.quick_bind + 12, scan) ==
                                                  g_set.quick_bind + 12)))) {
+            if (k == SDLK_F8 && !(mods & KMOD_SHIFT) && g_set.enhanced &&
+                lb_net_guest_state() <= 0 && lb_demo_state() == 0) {
+                g_set.fit_small_maps = !g_set.fit_small_maps;
+                if (g_set.fit_small_maps) g_set.pixel_scale = 1.0f;
+                fit_notice_until = SDL_GetTicks64() + 1400;
+                return true;
+            }
             if (alt_enter || k == SDLK_F11) {
                 request_layout(desktop_layout == DesktopLayout::Window ? DesktopLayout::Full
                                                                         : DesktopLayout::Window);
@@ -14944,9 +15006,32 @@ extern "C" bool lb_overlay_event(const SDL_Event* event) {
             // The panel gets the wheel first: scrolling a settings list must
             // not also zoom the battlefield behind it.
             if (io.WantCaptureMouse) return true;
+#ifdef LB_LINUX_DESKTOP
+            if (event->wheel.y != 0 && g_set.wheel_zoom) {
+                // SDL2-compat can put the mouse position in y. Use the precise
+                // delta for direction and keep the same quarter-step per notch.
+                const float precise = event->wheel.preciseY;
+                const bool offline = lb_net_guest_state() <= 0 && lb_demo_state() == 0;
+                const float delta = offline && std::isfinite(precise) && precise != 0.0f
+                                    ? precise : (float)event->wheel.y;
+                const float step = delta > 0.0f ? 0.25f : -0.25f;
+                // Start at the displayed magnification when a map boundary
+                // has clamped the slider's value. Avoid losing several clicks.
+                float base = g_set.pixel_scale;
+                int fw = 0, gw = 0;
+                if (offline && g_set.enhanced && quick_in_battle() &&
+                    lb_overlay_field_rect(nullptr, nullptr, &fw, nullptr, &gw, nullptr) &&
+                    gw > 0 && fw > 0) {
+                    const float shown = (float)fw / (float)gw;
+                    if ((step > 0 && shown > base + 0.04f) || (step < 0 && shown < base - 0.04f))
+                        base = shown;
+                }
+                float s = base + step;
+#else
             if (event->wheel.y != 0 && g_set.wheel_zoom) {
                 const float step = event->wheel.y > 0 ? 0.25f : -0.25f;
                 float s = g_set.pixel_scale + step;
+#endif
                 if (s < 1.0f) s = 1.0f;
                 if (s > 8.0f) s = 8.0f;   // the slider's own range
                 g_set.pixel_scale = s;
@@ -16606,6 +16691,14 @@ extern "C" int lb_setting_extra_opponents(void) {
     return forced >= 0 ? forced : (g_set.extra_opponents ? 1 : 0);
 }
 
+#ifdef LB_LINUX_DESKTOP
+extern "C" int lb_fit_small_maps(void) {
+    return g_set.fit_small_maps && lb_net_guest_state() <= 0 && lb_demo_state() == 0;
+}
+extern "C" int lb_auto_quality(void) {
+    return g_set.auto_quality && lb_net_guest_state() <= 0;
+}
+#endif
 extern "C" float lb_setting_pixel_scale(void) {
     static float forced = -1.0f;
     static bool read_env = false;

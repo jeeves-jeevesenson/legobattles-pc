@@ -351,6 +351,11 @@ int g_raster_band_y = 0;
 // icon also covers keeps its hole.
 uint32_t g_refog[24];
 uint32_t g_keephole[24];
+#ifdef LB_LINUX_DESKTOP
+// Command sprites (z 502) get pixel coverage in split renders. Remember
+// their cells separately so only BG2 uses it, leaving the BG3 grid alone.
+uint32_t g_iconhole[24];
+#endif
 // docs/508: every HUD-depth quad on the native screen this frame, moved or
 // not (the scan can skip a quad for reasons of its own; its hole stays).
 uint32_t g_allhud[24];
@@ -1000,6 +1005,12 @@ extern "C" int lb_hud_refog_cell(int cx, int cy) {
     return (g_refog[cy] >> cx) & 1u;
 }
 
+#ifdef LB_LINUX_DESKTOP
+extern "C" int lb_hud_icon_only(int cx, int cy) {
+    if (cx < 0 || cx >= 32 || cy < 0 || cy >= 24 || !lb_field_display()) return 0;
+    return (g_iconhole[cy] >> cx) & 1u;
+}
+#endif
 // docs/348: the band the live polygon list was placed with. Set before each
 // scan by the widened composite; see g_list_band.
 extern "C" void lb_hud_set_list_band(int band, int band_y) {
@@ -1054,6 +1065,9 @@ static void lb_hud_scan_boxes(int output_width, int output_height, int band,
     // docs/348: before any early return, so no path leaves last frame's.
     std::memset(g_refog, 0, sizeof g_refog);
     std::memset(g_keephole, 0, sizeof g_keephole);
+#ifdef LB_LINUX_DESKTOP
+    std::memset(g_iconhole, 0, sizeof g_iconhole);
+#endif
     std::memset(g_allhud, 0, sizeof g_allhud);
     g_reject_n = 0;
     g_off_n = 0;
@@ -1216,7 +1230,11 @@ static void lb_hud_scan_boxes(int output_width, int output_height, int band,
         // And the edge cells its clamped mark punched have nothing over them.
         if (p.min_z == 4275712u)
             mark_ui_cells((icx >= 0 && icx < 256 && icy >= 0 && icy < 192)
+#ifdef LB_LINUX_DESKTOP
+                              ? g_iconhole : g_refog,
+#else
                               ? g_keephole : g_refog,
+#endif
                           (int)p.min_x - list_x, (int)p.min_y - list_y,
                           (int)p.max_x - (int)p.min_x,
                           (int)p.max_y - (int)p.min_y);
@@ -1912,10 +1930,24 @@ static void lb_hud_scan_boxes(int output_width, int output_height, int band,
     // (lb_drawer_animating, read from the animators), a rejected quad in the
     // drawer's rows that shares the column's texture takes the drawer's move:
     // past the left edge it leaves the window, as it left the DS's screen.
+#ifdef LB_LINUX_DESKTOP
+    if (dr_root >= 0) {
+        const bool sliding = lb_drawer_animating() != 0;
+#else
     if (dr_root >= 0 && lb_drawer_animating()) {
+#endif
         for (int k = 0; k < offn && g_count < kMaxHudQuads; ++k) {
             const Rect& o = offq[k];
             if (o.cmd) continue;
+#ifdef LB_LINUX_DESKTOP
+            // The builder's tenth item ends at native x=252. Its 8-pixel
+            // end cap straddles x=256, so the native-bounds test puts it
+            // in offq even AFTER the animation ends. Move the attached
+            // cap with the strip once the drawer has stopped, too.
+            if (!sliding && !(o.sx0 - extra == dr_nx1 &&
+                              dr_nx1 >= 240 && o.sx1 - o.sx0 <= 16 &&
+                              o.sy1 - o.sy0 <= 24)) continue;
+#endif
             const int ny0 = o.sy0 - extra_y, ny1 = o.sy1 - extra_y;
             if (ny0 < dr_ny0 - 1 || ny1 > dr_ny1 + 25) continue;
             if (o.sx1 - extra < -256 || o.sx0 - extra > 512) continue;
@@ -2017,7 +2049,15 @@ static void lb_hud_scan_boxes(int output_width, int output_height, int band,
     // moved element.
     for (int cy = 0; cy < 24; ++cy) {
         const uint32_t keep = g_keephole[cy] | (g_allhud[cy] & ~g_refog[cy]);
+#ifdef LB_LINUX_DESKTOP
+        // Keep command holes for the old rectangular mask path, including
+        // placement. A split fog row can fill the icon's transparent margins
+        // without covering its drawn pixels or another stationary panel.
+        g_refog[cy] = ~(keep | g_iconhole[cy]);
+        g_iconhole[cy] &= ~keep;
+#else
         g_refog[cy] = ~keep;
+#endif
     }
 
     // LB_HUDTRACE=N (docs/385): every composite whose ELEMENTS differ from the
@@ -2160,8 +2200,14 @@ extern "C" int lb_hud_row_has_box(int y) {
     return 0;
 }
 
+#ifdef LB_LINUX_DESKTOP
+extern "C" const uint32_t* lb_hud_shift_line(const uint32_t* line, int y,
+                                             int width, bool* pixel_fog) {
+    *pixel_fog = false;
+#else
 extern "C" const uint32_t* lb_hud_shift_line(const uint32_t* line, int y,
                                              int width) {
+#endif
     // THE MASK IS THIS CALL'S OR NONE, set before either early return.
     //
     // It used to be reset only on the path that goes on to draw, so a row with
@@ -2200,6 +2246,11 @@ extern "C" const uint32_t* lb_hud_shift_line(const uint32_t* line, int y,
     int s_x0 = 0, s_x1 = 0;
     const int split = hud_split_env()
         ? nds_gpu3d_split_rows(line, &s_world, &s_hud, &s_x0, &s_x1) : 0;
+#ifdef LB_LINUX_DESKTOP
+    // Rows with split metadata allow pixel masking. Copied frames
+    // fall back to the original tile holes.
+    *pixel_fog = split != 0;
+#endif
     bool cover_ready = false;
     const auto cover_begin = [&]() {
         if (cover_ready) return;
@@ -2224,7 +2275,20 @@ extern "C" const uint32_t* lb_hud_shift_line(const uint32_t* line, int y,
     if (split == 1 && hud_split_env()) {
         const bool row_out = y < g_raster_band_y || y >= g_raster_band_y + 192;
         for (int x = s_x0; x < s_x1 && x < width; ++x) {
+#ifdef LB_LINUX_DESKTOP
+            if (x < 0) continue;
+            // Commands are rasterised into the underlying layer. Preserve
+            // their coverage through the old HUD bounds as well, including
+            // the part hidden behind the drawer before it was relocated.
+            if (s_world[x] & 0x80000000u) {
+                cover_begin();
+                g_cover[(size_t)x] = 1u;
+                g_cover_any = true;
+            }
+            if (!((s_hud[x] >> 24) & 0x1Fu)) continue;
+#else
             if (x < 0 || !((s_hud[x] >> 24) & 0x1Fu)) continue;
+#endif
             // The cartridge's own cells clear what is under a UI element --
             // but not under a command icon or the placement checkmark that
             // straddles its screen edge: SpriteUI_MarkCells' range for a
@@ -2373,7 +2437,11 @@ extern "C" const uint32_t* lb_hud_shift_line(const uint32_t* line, int y,
             if (!((v >> 24) & 0x1Fu)) continue;               // transparent
             // docs/375: split, what was under the HUD pixel is the world's
             // own; otherwise there is no telling, and it goes to nothing.
+#ifdef LB_LINUX_DESKTOP
+            g_scratch[(size_t)x] = split ? (s_world[x] & 0x7fffffffu) : 0u;
+#else
             g_scratch[(size_t)x] = split ? s_world[x] : 0u;
+#endif
         }
     }
 
