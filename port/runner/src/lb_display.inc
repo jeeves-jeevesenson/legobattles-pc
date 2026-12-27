@@ -1,0 +1,111 @@
+// Included by lb_overlay.cpp after the top-window state. Apply mode changes
+// on the next draw, outside event dispatch and before either window renders.
+enum class DesktopLayout { Window, Full, Dual };
+static DesktopLayout desktop_layout = DesktopLayout::Window;
+static int main_monitor = 0, other_monitor = -1;
+static bool display_dirty = true, display_write = false;
+static bool dual_active = false;
+
+static void top_own_destroy();
+
+// A second accelerated renderer may select its own GL context. Return to
+// the frontend's context even when texture creation or fullscreen fails.
+struct RestoreDesktopGL {
+    SDL_Window* window = SDL_GL_GetCurrentWindow();
+    SDL_GLContext context = SDL_GL_GetCurrentContext();
+    ~RestoreDesktopGL() {
+        if (window && context && SDL_GL_GetCurrentContext() != context)
+            SDL_GL_MakeCurrent(window, context);
+    }
+};
+
+static int select_other(int primary) {
+    SDL_Rect main{}, other{};
+    if (SDL_GetDisplayBounds(primary, &main) != 0) return -1;
+    const int n = SDL_GetNumVideoDisplays();
+    for (int i = 0; i < n; ++i) {
+        if (i != primary && SDL_GetDisplayBounds(i, &other) == 0 &&
+            !SDL_HasIntersection(&main, &other)) return i;
+    }
+    return -1;
+}
+
+static void request_layout(DesktopLayout which, bool swap = false) {
+    if (swap && other_monitor >= 0) main_monitor = other_monitor;
+    desktop_layout = which;
+    display_dirty = display_write = true;
+}
+
+static bool make_full(SDL_Window* window, int display) {
+    if (SDL_GetWindowFlags(window) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED))
+        SDL_RestoreWindow(window);
+    const int center = SDL_WINDOWPOS_CENTERED_DISPLAY(display);
+    SDL_SetWindowPosition(window, center, center);
+    if (SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN_DESKTOP) == 0) return true;
+    std::fprintf(stderr, "[lb_display] fullscreen failed: %s\n", SDL_GetError());
+    return false;
+}
+
+static void display_tick(SDL_Window* window) {
+    static bool initialized = false;
+    static bool enhanced = false;
+    if (!initialized) {
+        initialized = true;
+        SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
+        if (FILE* f = std::fopen(settings_path("display.cfg").c_str(), "r")) {
+            int mode = 0, screen = 0;
+            if (std::fscanf(f, "%d %d", &mode, &screen) == 2 && mode >= 0 && mode <= 2) {
+                desktop_layout = static_cast<DesktopLayout>(mode);
+                main_monitor = screen;
+            }
+            std::fclose(f);
+        }
+        // The environment overrides the initial layout for this session only.
+        if (const char* v = std::getenv("LB_LAYOUT")) {
+            if (!std::strcmp(v, "dual")) desktop_layout = DesktopLayout::Dual;
+            if (!std::strcmp(v, "full")) desktop_layout = DesktopLayout::Full;
+            if (!std::strcmp(v, "window")) desktop_layout = DesktopLayout::Window;
+        }
+    }
+    // A missing second display or DS Vanilla temporarily uses single fullscreen.
+    if (enhanced != g_set.enhanced && desktop_layout == DesktopLayout::Dual) display_dirty = true;
+    enhanced = g_set.enhanced;
+    if (!display_dirty) return;
+    display_dirty = false;
+    if (main_monitor < 0 || main_monitor >= SDL_GetNumVideoDisplays()) main_monitor = 0;
+    other_monitor = select_other(main_monitor);
+    if (dual_active || desktop_layout != DesktopLayout::Window) top_own_destroy();
+    dual_active = false;
+    if (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN)
+        SDL_SetWindowFullscreen(window, 0);
+    if (desktop_layout != DesktopLayout::Window) {
+        if (!make_full(window, main_monitor)) desktop_layout = DesktopLayout::Window;
+        dual_active = desktop_layout == DesktopLayout::Dual && other_monitor >= 0 && enhanced;
+    }
+    if (display_write) {
+        display_write = false;
+        const std::string path = settings_path("display.cfg");
+        const std::string temp = path + ".tmp";
+        if (FILE* f = std::fopen(temp.c_str(), "w")) {
+            const bool ok = std::fprintf(f, "%d %d\n", (int)desktop_layout, main_monitor) > 0;
+            if (std::fclose(f) == 0 && ok) std::rename(temp.c_str(), path.c_str());
+        }
+    }
+}
+
+static void desktop_controls() {
+    ImGui::TextUnformatted("Display mode");
+    if (ImGui::RadioButton("Windowed", desktop_layout == DesktopLayout::Window))
+        request_layout(DesktopLayout::Window);
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Fullscreen (F11)", desktop_layout != DesktopLayout::Window && !dual_active))
+        request_layout(DesktopLayout::Full);
+    const bool can_split = other_monitor >= 0 && g_set.enhanced;
+    ImGui::BeginDisabled(!can_split);
+    if (ImGui::RadioButton("Dual fullscreen (F10)", dual_active)) request_layout(DesktopLayout::Dual);
+    ImGui::SameLine();
+    if (ImGui::Button("Swap monitors (Shift+F10)")) request_layout(DesktopLayout::Dual, true);
+    ImGui::EndDisabled();
+    if (!can_split) ImGui::TextDisabled("Dual fullscreen needs Enhanced mode and two separate displays.");
+    ImGui::Separator();
+}

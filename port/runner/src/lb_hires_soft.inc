@@ -140,6 +140,31 @@ void SoftRenderer::lb_HiFrame(GPU& gpu, int slot)
     h->lb_HiStarted = false;
     h->lb_WantOk = false;
     h->lb_HiReady = false;
+#ifdef LB_LINUX_DESKTOP
+    // Only model polygons can contribute to lb_SpecRow. In a
+    // sprite-only scene the high-resolution raster would go unused.
+    static const bool force = std::getenv("LB_HIRES_SPECID") != nullptr;
+    if (!force)
+    {
+        bool model = false;
+        for (unsigned i = 0; i < gpu.GPU3D.RenderNumPolygons; ++i)
+        {
+            const auto* p = gpu.GPU3D.RenderPolygonRAM[i];
+            if (!p || p->Degenerate) continue;
+            const unsigned id = (p->Attr >> 24) & 63;
+            if (id == 8 || id == 16 || id == 24)
+            {
+                model = true;
+                break;
+            }
+        }
+        if (!model)
+        {
+            h->lb_HiOk[0] = h->lb_HiOk[1] = false;
+            return;
+        }
+    }
+#endif
     if (hw > kHiMaxW || hh > kHiMaxH || (long)hw * (long)hh > kHiMaxPixels)
     {
         static bool said = false;

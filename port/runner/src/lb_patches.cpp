@@ -4275,7 +4275,12 @@ void widget_rect_observer(void) {
             const int y0 = (int16_t)bus_read_u16(rec + 4u) + gy + m[1] * 8;
             const int y1 = (int16_t)bus_read_u16(rec + 8u) + gy + m[3] * 8;
             int x = (int)g_cpu.R[2], y = (int)g_cpu.R[3];
-            const int r = lb_hud_hit_unmap(x0, y0, x1, y1, &x, &y);
+            int r = lb_hud_hit_unmap(x0, y0, x1, y1, &x, &y);
+#ifdef LB_LINUX_DESKTOP
+            // The placement tick stays on the map when the palette moves.
+            // Test its original position unless a moved button is in front.
+            if (r && w == bus_read_u32(kCheckmarkPtr)) r = r < 0 ? 0 : -1;
+#endif
             // LB_HUDHITLOG=1: every answer that is not "as stock", capped.
             static const bool hitlog = std::getenv("LB_HUDHITLOG") != nullptr;
             static unsigned said = 0;
@@ -13224,8 +13229,14 @@ void creature_test_cam() {
     if (latched) lb_field_camera_write(lx, ly);
 }
 
+#ifdef LB_LINUX_DESKTOP
+#include "lb_tracker.inc"
+#endif
 // The draw override: lr says whose call it is.
 void billboard_draw_override(void) {
+#ifdef LB_LINUX_DESKTOP
+    motion_draw();
+#endif
     void (*original)(void) = lb_dispatch_original(0, kBillboardDraw);
     if (g_tint_vpal && (g_cpu.R[14] & ~1u) == kBillboardDrawRet) {
         static const bool log = std::getenv("LB_TINT_LOG") != nullptr;
@@ -27302,6 +27313,9 @@ extern "C" int lb_pair_on(void) {
 
 // Emulation thread, at the VBlank latch (lb_band_promote).
 extern "C" void lb_pair_on_latch(void) {
+#ifdef LB_LINUX_DESKTOP
+    motion_latch();
+#endif
     ++g_pair_latch_seq;
     g_pair_bg_since_latch = false;
 }

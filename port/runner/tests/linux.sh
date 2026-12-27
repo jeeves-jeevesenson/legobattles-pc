@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Exercise the opt-in desktop path without a cartridge, firmware or display.
+set -euo pipefail
+
+if (( $# != 2 )); then
+    echo "Usage: $0 <unpacked v0.4.32 runner source> <pinned ImGui checkout>" >&2
+    exit 2
+fi
+
+root=$(cd "$(dirname "$0")/../../.." && pwd)
+release=$(cd "$1" && pwd)
+imgui=$(cd "$2" && pwd)
+runner="$root/port/runner"
+tests="$runner/tests"
+export CXX="${CXX:-clang++}"
+tmp=$(mktemp -d)
+trap 'rm -r -- "$tmp"' EXIT
+
+bash -n "$root/port/build-linux.sh"
+python3 "$tests/test_compositor.py" "$release"
+
+read -ra soundtouch <<< "$(pkg-config --cflags --libs soundtouch)"
+read -ra headers <<< "$(pkg-config --cflags sdl2 soundtouch)"
+flags=(-std=c++20 -O1 -Wall -Wextra -I"$runner/src")
+"$CXX" "${flags[@]}" "$tests/test_audio.cpp" "${soundtouch[@]}" -o "$tmp/audio"
+"$tmp/audio"
+"$CXX" "${flags[@]}" "$tests/test_motion.cpp" -o "$tmp/motion"
+"$tmp/motion"
+
+# Compile the actual hooked translation units without linking generated banks.
+cp -R "$release" "$tmp/tree"
+python3 "$runner/linux/assemble.py" "$tmp/tree"
+cd "$tmp/tree"
+compile=(
+    -std=c++20 -fsyntax-only -DNDS_HAVE_SDL2=1 -DNDS_BOOTSTRAP_FIRMWARE=1
+    -DNDS_HAVE_COMPUTE_RENDERER=1 '-DMELONDS_GL_HEADER="glad/glad.h"'
+    '-DNDS_RUNNER_BUILD_ID="syntax-check"'
+    -I"$imgui" -I"$imgui/backends" -Irunner/src/melonds_compute
+    -Irunner/src -Irunner/vendor/melonds -Irecompiler/armv4t
+    -Irecompiler/support -Ivendor/freebios -isystem recompiler/third_party
+    -isystem runner/vendor/melonds/net/libslirp/src
+)
+for src in src/{main,debug_server,frontend,gpu2d,tier3,lb_visuals,lb_hud,lb_widemap,lb_overlay,lb_patches}.cpp \
+           vendor/melonds/GPU3D_Soft.cpp; do
+    echo "Checking $src"
+    "$CXX" "${compile[@]}" "${headers[@]}" -DLB_LINUX_DESKTOP=1 "runner/$src"
+done

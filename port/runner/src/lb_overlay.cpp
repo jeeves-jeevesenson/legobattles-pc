@@ -615,6 +615,16 @@ bool card_tint = false;
     // Team Builder's enemy team) and Randomizer. Off: the game's six.
     bool extra_opponents = true;
     // The audit of always-on changes (2026-11-01): each now a setting, on.
+#ifdef LB_LINUX_DESKTOP
+    bool fit_small_maps = true;
+    bool auto_quality = true;
+#endif
+#ifdef LB_LINUX_DESKTOP
+    bool smooth_scroll = true;
+    bool smooth_units = true;
+    bool smooth_poses = true;
+    bool fast_pan = true;
+#endif
     bool wheel_zoom = true;          // the mouse wheel sets Magnification
     bool lobby_map_fix = true;       // docs/455: the lobby's map label follows the map
     bool lobby_server_label = true;  // SG-0029: "Game Lobby (server)" while hosting/joined
@@ -697,6 +707,9 @@ bool card_tint = false;
     char room_code[8] = "";
 };
 Settings g_set;
+#ifdef LB_LINUX_DESKTOP
+static Uint64 fit_notice_until = 0;
+#endif
 
 // SG-0155: TOURNAMENT RULES. On, every option that changes the game (the ones
 // a host sends its players: the rule flags, the second rule flags, the
@@ -1167,6 +1180,16 @@ static std::string settings_text() {
                   g_set.extra_opponents ? "true" : "false"); o += buf;   // docs/384
     json_put_str(o, "custom_names", g_set.custom_names, true);   // SG-0128
     std::snprintf(buf, sizeof buf, "  \"wheel_zoom\": %s,\n", g_set.wheel_zoom ? "true" : "false"); o += buf;
+#ifdef LB_LINUX_DESKTOP
+    std::snprintf(buf, sizeof buf, "  \"smooth_scroll\": %s,\n", g_set.smooth_scroll ? "true" : "false"); o += buf;
+    std::snprintf(buf, sizeof buf, "  \"smooth_units\": %s,\n", g_set.smooth_units ? "true" : "false"); o += buf;
+    std::snprintf(buf, sizeof buf, "  \"smooth_poses\": %s,\n", g_set.smooth_poses ? "true" : "false"); o += buf;
+    std::snprintf(buf, sizeof buf, "  \"fast_pan\": %s,\n", g_set.fast_pan ? "true" : "false"); o += buf;
+#endif
+#ifdef LB_LINUX_DESKTOP
+    std::snprintf(buf, sizeof buf, "  \"fit_small_maps\": %s,\n", g_set.fit_small_maps ? "true" : "false"); o += buf;
+    std::snprintf(buf, sizeof buf, "  \"auto_quality\": %s,\n", g_set.auto_quality ? "true" : "false"); o += buf;
+#endif
     std::snprintf(buf, sizeof buf, "  \"lobby_map_fix\": %s,\n", g_set.lobby_map_fix ? "true" : "false"); o += buf;
     std::snprintf(buf, sizeof buf, "  \"lobby_server_label\": %s,\n",
                   g_set.lobby_server_label ? "true" : "false"); o += buf;
@@ -1530,6 +1553,16 @@ extern "C" void lb_settings_load(void) {
     json_get_int(s, "default_opponent", &g_set.default_opponent);   // docs/392
     json_get_bool(s, "extra_opponents", &g_set.extra_opponents);     // docs/384
     json_get_bool(s, "wheel_zoom", &g_set.wheel_zoom);
+#ifdef LB_LINUX_DESKTOP
+    json_get_bool(s, "smooth_scroll", &g_set.smooth_scroll);
+    json_get_bool(s, "smooth_units", &g_set.smooth_units);
+    json_get_bool(s, "smooth_poses", &g_set.smooth_poses);
+    json_get_bool(s, "fast_pan", &g_set.fast_pan);
+#endif
+#ifdef LB_LINUX_DESKTOP
+    json_get_bool(s, "fit_small_maps", &g_set.fit_small_maps);
+    json_get_bool(s, "auto_quality", &g_set.auto_quality);
+#endif
     json_get_str(s, "custom_names", g_set.custom_names, sizeof g_set.custom_names);   // SG-0128
     json_get_bool(s, "lobby_map_fix", &g_set.lobby_map_fix);
     json_get_bool(s, "lobby_server_label", &g_set.lobby_server_label);
@@ -2178,10 +2211,20 @@ void tab_display() {
     {
         const char* res[] = {"Native", "2x", "3x", "4x"};
         slider_width();
+#ifdef LB_LINUX_DESKTOP
+        ImGui::Combo("Maximum 3D resolution", &g_set.res3d, res, IM_ARRAYSIZE(res));
+        help("Draw ships, siege engines and other models at a higher resolution in Enhanced mode.\n"
+             "Higher scales take more time. Sprites keep their original resolution.");
+        badge(WIRED);
+        ImGui::Checkbox("Adaptive 3D resolution", &g_set.auto_quality);
+        help("Reduce the scale when zoomed out or when rendering falls behind.\n"
+             "Changing zoom lets the renderer try the higher scale again.");
+#else
         ImGui::Combo("3D resolution", &g_set.res3d, res, IM_ARRAYSIZE(res));
         help("Draws the 3D models (ships, siege, specials) at a higher\n"
              "resolution so they stay sharp in a large window.\n"
              "2x is free; higher costs speed. Needs Enhanced mode. Only you see it.");
+#endif
         badge(WIRED);
     }
 
@@ -2231,8 +2274,36 @@ void tab_display() {
     //     whatever does fit. At the old default of 4.0 that made several window
     //     sizes show the SAME field at different zooms -- the fault,
     //     and the reason the field-of-view readout below sits beside this.
+#ifdef LB_LINUX_DESKTOP
+    help("How big each game pixel is drawn. A bigger window shows more\n"
+         "of the map, up to 1728 by 768 game pixels depending on aspect ratio.");
+    badge(WIRED);
+    ImGui::Checkbox("Smooth camera scrolling", &g_set.smooth_scroll);
+    help("Show intermediate camera positions between game updates in offline battles.");
+    badge(WIRED);
+    if (g_set.smooth_scroll) {
+        ImGui::Checkbox("Smooth unit movement", &g_set.smooth_units);
+        help("Move visible units and health bars between game updates.\n"
+             "Crowded or obscured units keep their original timing.");
+        badge(WIRED);
+        if (g_set.smooth_units) {
+            ImGui::Checkbox("Smooth sprite animation", &g_set.smooth_poses);
+            help("Interpolate matching edges between similar poses.\n"
+                 "Distinct poses, overlaps and fog keep the original frames.");
+            badge(WIRED);
+        }
+        ImGui::Checkbox("High refresh motion", &g_set.fast_pan);
+        help("Use extra frames on supported displays up to 150 FPS when performance allows.\n"
+             "Game speed stays the same. Turn off to limit smoothing to 60 FPS.");
+        badge(WIRED);
+    }
+    ImGui::Checkbox("Fit small maps (F8)", &g_set.fit_small_maps);
+    help("Fit the whole mission into the window when zooming out. Unused space\n"
+         "appears around the map. Disable to fill the screen. Offline Enhanced mode only.");
+#else
     help("How big each game pixel is drawn. A bigger window shows more\n"
          "of the map. Limits: 1024x512 game pixels max, 256x192 min.");
+#endif
     badge(WIRED);
     ImGui::Checkbox("Mouse Wheel Zooms", &g_set.wheel_zoom);
     help("Turning the mouse wheel over the battlefield changes Magnification.");
@@ -2253,9 +2324,17 @@ void tab_display() {
                         "%.2fx / %.2fx the DS's view",
                         gw, gh, (double)fw / (double)gw,
                         (double)gw / 256.0, (double)gh / 192.0);
+#ifdef LB_LINUX_DESKTOP
+            int ww = 0, wh = 0;
+            if (lb_world_extent(&ww, &wh) && (gw >= ww || gh >= wh))
+                ImGui::TextDisabled("  At the mission boundary. F8 switches between fit and fill.");
+            else if (gw >= 1728 || gh >= 768)
+                ImGui::TextDisabled("  At the renderer limit for this aspect ratio.");
+#else
             if (gw >= 1024 || gh >= 512)
                 ImGui::TextDisabled("  at the 1024x512 limit: a larger "
                                     "window now just scales up.");
+#endif
         }
     }
     ImGui::Spacing();
@@ -7391,7 +7470,13 @@ static bool top_own_wanted() {
 }
 extern "C" int lb_setting_top_own_window(void) { return top_own_wanted() ? 1 : 0; }
 
+#ifdef LB_LINUX_DESKTOP
+#include "lb_display.inc"
+#endif
 static void top_own_destroy() {
+#ifdef LB_LINUX_DESKTOP
+    RestoreDesktopGL restore;
+#endif
     if (g_top_wtex) { SDL_DestroyTexture(g_top_wtex); g_top_wtex = nullptr; }
     g_top_wtex_w = g_top_wtex_h = 0;
     if (g_top_wren) { SDL_DestroyRenderer(g_top_wren); g_top_wren = nullptr; }
@@ -7403,6 +7488,9 @@ static void top_own_destroy() {
 static bool top_own_create(SDL_Renderer* main_ren) {
     int disp = g_main_window ? SDL_GetWindowDisplayIndex(g_main_window) : 0;
     if (disp < 0) disp = 0;
+#ifdef LB_LINUX_DESKTOP
+    if (dual_active) disp = other_monitor;
+#endif
     int w = g_top_w * 2, h = g_top_h * 2;
     int x = SDL_WINDOWPOS_UNDEFINED, y = SDL_WINDOWPOS_UNDEFINED;
     SDL_Rect b{};
@@ -7418,8 +7506,19 @@ static bool top_own_create(SDL_Renderer* main_ren) {
         if (b.w > 0) x = b.x + std::max(0, b.w - w - 40);
     }
     SDL_SetHint(SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN, "1");
+#ifdef LB_LINUX_DESKTOP
+    Uint32 flags = g_set.top_win_fixed ? 0 : SDL_WINDOW_RESIZABLE;
+    if (dual_active) {
+        if (SDL_GetDisplayBounds(disp, &b) == 0) {
+            w = b.w; h = b.h; x = b.x; y = b.y;
+        }
+        flags = SDL_WINDOW_BORDERLESS | SDL_WINDOW_RESIZABLE;
+    }
+    g_top_win = SDL_CreateWindow("LEGO Battles - Top Screen", x, y, w, h, flags);
+#else
     g_top_win = SDL_CreateWindow("LEGO Battles - Top Screen", x, y, w, h,
                                  g_set.top_win_fixed ? 0 : SDL_WINDOW_RESIZABLE);
+#endif
     SDL_SetHint(SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN, "0");
     if (!g_top_win) {
         std::fprintf(stderr, "[lb_topwin] window failed: %s\n", SDL_GetError());
@@ -7430,7 +7529,13 @@ static bool top_own_create(SDL_Renderer* main_ren) {
     SDL_RendererInfo ri{};
     const bool gl = SDL_GetRendererInfo(main_ren, &ri) == 0 && ri.name &&
                     std::strstr(ri.name, "opengl") != nullptr;
+#ifdef LB_LINUX_DESKTOP
+    // Dual fullscreen restores the frontend GL context in top_own_draw.
+    if (!gl || dual_active)
+        g_top_wren = SDL_CreateRenderer(g_top_win, -1, SDL_RENDERER_ACCELERATED);
+#else
     g_top_wren = gl ? nullptr : SDL_CreateRenderer(g_top_win, -1, SDL_RENDERER_ACCELERATED);
+#endif
     if (!g_top_wren) g_top_wren = SDL_CreateRenderer(g_top_win, -1, SDL_RENDERER_SOFTWARE);
     if (!g_top_wren) {
         std::fprintf(stderr, "[lb_topwin] renderer failed: %s\n", SDL_GetError());
@@ -7438,6 +7543,15 @@ static bool top_own_create(SDL_Renderer* main_ren) {
         g_top_win = nullptr;
         return false;
     }
+#ifdef LB_LINUX_DESKTOP
+    if (dual_active) {
+        if (!make_full(g_top_win, other_monitor)) {
+            top_own_destroy();
+            return false;
+        }
+        SDL_RaiseWindow(g_main_window);
+    }
+#endif
     g_top_win_id = SDL_GetWindowID(g_top_win);
     std::fprintf(stderr, "[lb_topwin] opened %dx%d at %d,%d\n", w, h, x, y);
     return true;
@@ -7529,11 +7643,23 @@ static bool v2_live_box(float* ax, float* ay, float* bx, float* by) {
 }
 
 static void top_own_draw(SDL_Renderer* main_ren, const void* src) {
+#ifdef LB_LINUX_DESKTOP
+    RestoreDesktopGL restore;
+#endif
     if (!g_top_win && !top_own_create(main_ren)) {
+#ifdef LB_LINUX_DESKTOP
+        if (dual_active) {
+            request_layout(DesktopLayout::Full);
+            return;
+        }
+#endif
         g_set.top_own_window = false;   // could not open: back to the panel
         g_top_env_off = true;
         return;
     }
+#ifdef LB_LINUX_DESKTOP
+    if (!dual_active)
+#endif
     {   // SG-0147: the fixed size, applied as it is changed (and released when off).
         static int applied_w = -1, applied_h = -1;
         static bool applied_fixed = false;
@@ -7607,6 +7733,12 @@ static bool top_own_event(const SDL_Event* e) {
     case SDL_WINDOWEVENT:
         if (e->window.windowID != g_top_win_id) return false;
         if (e->window.event == SDL_WINDOWEVENT_CLOSE) {
+#ifdef LB_LINUX_DESKTOP
+            if (dual_active) {
+                request_layout(DesktopLayout::Full);
+                return true;
+            }
+#endif
             g_set.top_own_window = false;   // the panel returns to the game window
             g_top_env_off = true;
             top_own_destroy();
@@ -8732,16 +8864,31 @@ void draw_top_screen(SDL_Renderer* renderer) {
     v2_send_tick();   // docs/506
     // SG-0072: the window follows the setting, the overlay checkbox, and
     // Enhanced. Not wanted: closed. Wanted but the panel is hidden: hidden.
+#ifdef LB_LINUX_DESKTOP
+    const bool own = dual_active || (desktop_layout == DesktopLayout::Window &&
+                                    top_own_wanted() && g_set.enhanced);
+    const bool show = dual_active || g_top_visible;
+    if (g_top_win) {
+        if (!own) top_own_destroy();
+        else if (!show) SDL_HideWindow(g_top_win);
+    }
+    if (!show || !g_top_pixels || g_top_w <= 0 || g_top_h <= 0) return;
+#else
     const bool own = top_own_wanted() && g_set.enhanced;
     if (g_top_win) {
         if (!own) top_own_destroy();
         else if (!g_top_visible) SDL_HideWindow(g_top_win);
     }
     if (!g_top_visible || !g_top_pixels || g_top_w <= 0 || g_top_h <= 0) return;
+#endif
     // DS Vanilla shows the top screen above the bottom one already.
     if (!g_set.enhanced) return;
     // docs/506: a film in the cutscene theatre is already in the main window.
+#ifdef LB_LINUX_DESKTOP
+    if (lb_visuals_theatre_active() && !dual_active) return;
+#else
     if (lb_visuals_theatre_active()) return;
+#endif
 
     if (!g_top_tex || g_top_tex_w != g_top_w || g_top_tex_h != g_top_h) {
         if (g_top_tex) SDL_DestroyTexture(g_top_tex);
@@ -10169,10 +10316,23 @@ struct MenuHeader { const char* label; std::vector<MenuSection> sections; };
 
 void section_windows() {
     if (!tab_begin("Windows")) return;
+#ifdef LB_LINUX_DESKTOP
+    desktop_controls();
+    ImGui::BeginDisabled(dual_active);
+#endif
     ImGui::Checkbox("Show the top screen overlay", &g_top_visible);
+#ifdef LB_LINUX_DESKTOP
+    ImGui::EndDisabled();
+#endif
         badge(WIRED);   // g_top_visible gates draw_top_screen
     // SG-0072: the panel as its own OS window.
+#ifdef LB_LINUX_DESKTOP
+    ImGui::BeginDisabled(desktop_layout != DesktopLayout::Window);
+#endif
     ImGui::Checkbox("Top Screen in its own window", &g_set.top_own_window);
+#ifdef LB_LINUX_DESKTOP
+    ImGui::EndDisabled();
+#endif
     badge(WIRED);
     if (g_set.top_own_window) g_top_env_off = false;
     help("Moves the Top Screen panel out of the game window into a window of\n"
@@ -10182,7 +10342,11 @@ void section_windows() {
          "shape. Closing that window puts the panel back. Enhanced only.");
     // SG-0147: that window at a size of the player's choosing.
     {
+#ifdef LB_LINUX_DESKTOP
+        ImGui::BeginDisabled(desktop_layout != DesktopLayout::Window || !g_set.top_own_window);
+#else
         ImGui::BeginDisabled(!g_set.top_own_window);
+#endif
         ImGui::Checkbox("Fixed Top Screen Window Size", &g_set.top_win_fixed);
         help("Keeps the Top Screen window at the size chosen here, and stops\n"
              "it being resized by dragging its edges. Off, it resizes freely.");
@@ -11463,6 +11627,12 @@ void upd_startup_tick() {
 void tab_general() {
     if (!tab_begin("General")) return;
     guide("Version, updates and Discord status.");
+#ifdef LB_LINUX_DESKTOP
+    ImGui::TextUnformatted("F7    Campaign collection     F8    Fit map or fill screen     F9    Performance");
+    ImGui::TextUnformatted("F10   Dual fullscreen     Shift+F10   Swap displays     F11   Fullscreen");
+    ImGui::TextDisabled("Scroll to zoom. Hold Tab to fast-forward with audio in single-player.");
+    ImGui::Separator();
+#endif
     ImGui::Text("Version: %s", lb_port_version());
     ImGui::Spacing();
     UpdateInfo u;
@@ -13573,6 +13743,49 @@ void menu_apply_env_tab() {
             }
 }
 
+#ifdef LB_LINUX_DESKTOP
+#include "lb_collection.inc"
+
+extern "C" unsigned lb_display_presents(void);
+extern "C" unsigned qol_pans(void);
+extern "C" unsigned mv_count(void);
+extern "C" int qol_model_max(void);
+static bool show_performance = false;
+
+static void draw_performance() {
+    if (!show_performance || g_visible || collection_open) return;
+    static Uint64 last = 0;
+    static unsigned prev = 0, last_shown = 0;
+    static float fps = 0, steps = 0;
+    const Uint64 now = SDL_GetTicks64();
+    if (!last || now - last >= 1000) {
+        const unsigned shown = lb_display_presents();
+        const unsigned generated = qol_pans();
+        if (last) {
+            fps = 1000.f * (shown - last_shown) / (now - last);
+            steps = 1000.f * (generated - prev) / (now - last);
+        }
+        last_shown = shown;
+        prev = generated;
+        last = now;
+    }
+    char buf[144];
+    const ImVec2 size = ImGui::GetIO().DisplaySize;
+    std::snprintf(buf, sizeof buf, "%.1f FPS   /   %.0f x %.0f   /   3D max %dx   /   "
+                  "%.0f intermediate frames/s   /   %u units smoothed",
+                  fps, size.x, size.y, qol_model_max(), steps, mv_count());
+    ImVec2 ts = ImGui::CalcTextSize(buf);
+    if (ts.x + 20 > size.x) {
+        std::snprintf(buf, sizeof buf, "%.1f FPS   /   3D max %dx", fps, qol_model_max());
+        ts = ImGui::CalcTextSize(buf);
+    }
+    const float x = (size.x - ts.x) / 2;
+    if (x < 10) return;
+    ImDrawList* fg = ImGui::GetForegroundDrawList();
+    fg->AddRectFilled(ImVec2(x - 9, 9), ImVec2(x + ts.x + 9, ts.y + 19), IM_COL32(12, 24, 46, 226), 6.f);
+    fg->AddText(ImVec2(x, 14), IM_COL32(229, 241, 255, 255), buf);
+}
+#endif
 void draw_panels() {
     menu_apply_env_tab();
     const auto& hs = menu_headers();
@@ -13876,6 +14089,10 @@ extern "C" void lb_overlay_draw(SDL_Window* window, SDL_Renderer* renderer) {
                          (int)g_wide_field, (int)g_top_visible, g_top_w, g_top_h);
     }
     if (!window || !renderer) return;
+#ifdef LB_LINUX_DESKTOP
+    if (window != g_main_window) display_dirty = true;
+    if (g_ready) display_tick(window);
+#endif
     g_main_window = window;   // SG-0072
     g_maps_ren = renderer;   // docs/431
     // SG-0130: the fixed window size. Applied when it is turned on or its size
@@ -13885,7 +14102,11 @@ extern "C" void lb_overlay_draw(SDL_Window* window, SDL_Renderer* renderer) {
         static bool was_on = false;
         static int at_w = 0, at_h = 0;
         static const bool env_size = std::getenv("LB_WINDOW") != nullptr;
+#ifdef LB_LINUX_DESKTOP
+        const bool on = desktop_layout == DesktopLayout::Window && g_set.fixed_window && !env_size;
+#else
         const bool on = g_set.fixed_window && !env_size;
+#endif
         const int fw = std::clamp(g_set.fixed_window_w, 256, 7680);
         const int fh = std::clamp(g_set.fixed_window_h, 192, 4320);
         if (on && (!was_on || fw != at_w || fh != at_h)) {
@@ -14140,6 +14361,18 @@ extern "C" void lb_overlay_draw(SDL_Window* window, SDL_Renderer* renderer) {
     draw_gold_panel();   // SG-0036
     draw_lobby_server_label();   // SG-0029
     draw_tas_label();            // SG-0027
+#ifdef LB_LINUX_DESKTOP
+    if (SDL_GetTicks64() < fit_notice_until) {
+        const char* text = g_set.fit_small_maps ? "F8   Fit small maps" : "F8   Fill screen";
+        const ImVec2 ts = ImGui::CalcTextSize(text);
+        const ImVec2 win = ImGui::GetIO().DisplaySize;
+        const float x = (win.x - ts.x) / 2, y = win.y - ts.y - 26;
+        ImDrawList* fg = ImGui::GetForegroundDrawList();
+        fg->AddRectFilled(ImVec2(x - 12, y - 7), ImVec2(x + ts.x + 12, y + ts.y + 7),
+                          IM_COL32(16, 18, 25, 225), 6.f);
+        fg->AddText(ImVec2(x, y), IM_COL32(255, 255, 255, 255), text);
+    }
+#endif
     // SG-0016: while Skip the intro screens fast-forwards the boot logos (they
     // ignore input and run on the game's own timers, so the boot is only run
     // faster), cover the window, so the player sees a short loading screen
@@ -14248,6 +14481,10 @@ extern "C" void lb_overlay_draw(SDL_Window* window, SDL_Renderer* renderer) {
         maps_sync_local();   // docs/429
     }
     if (g_visible) draw_panels();
+#ifdef LB_LINUX_DESKTOP
+    draw_performance();
+    draw_collection();
+#endif
     v2_cmd_tick();          // docs/506: a command key's blue button
     lb_visuals_overlay();   // docs/506: Visuals 2.0's victory fireworks
     ImGui::Render();
@@ -14539,6 +14776,17 @@ bool quick_event(const SDL_Event* event, const ImGuiIO& io) {
 
 extern "C" bool lb_overlay_event(const SDL_Event* event) {
     if (!g_ready || !event) return false;
+#ifdef LB_LINUX_DESKTOP
+    if (event->type == SDL_DISPLAYEVENT &&
+        (event->display.event == SDL_DISPLAYEVENT_CONNECTED ||
+         event->display.event == SDL_DISPLAYEVENT_DISCONNECTED)) display_dirty = true;
+#endif
+#ifdef LB_LINUX_DESKTOP
+    if (collection_open && (event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_MOUSEWHEEL)) {
+        if (event->type == SDL_MOUSEBUTTONDOWN) collection_open = false;
+        return true;
+    }
+#endif
     if (top_own_event(event)) return true;   // SG-0072: the Top Screen window
 
     // docs/415: the text event of the key that opened the chat comes after its
@@ -14702,6 +14950,52 @@ extern "C" bool lb_overlay_event(const SDL_Event* event) {
             return true;
         }
 
+#ifdef LB_LINUX_DESKTOP
+        if (collection_open && (k == SDLK_ESCAPE || k == SDLK_F1)) {
+            collection_open = false;
+            if (k == SDLK_ESCAPE) return true;
+        }
+        // Rebinding, chat, and custom battle commands have priority.
+        const int scan = event->key.keysym.scancode;
+        const int mods = event->key.keysym.mod;
+        const bool alt_enter = k == SDLK_RETURN && (mods & KMOD_ALT);
+        if ((alt_enter || (k >= SDLK_F7 && k <= SDLK_F11)) &&
+            !(mods & (KMOD_CTRL | KMOD_GUI)) && (alt_enter || !(mods & KMOD_ALT)) &&
+            !lb_chat_is_open() && !ImGui::GetIO().WantTextInput && !v2_takes_key(event) &&
+            (alt_enter || (!lb_binding_key_bit(scan) &&
+                           (!g_set.quick_keys || std::find(g_set.quick_bind, g_set.quick_bind + 12, scan) ==
+                                                 g_set.quick_bind + 12)))) {
+            if (k == SDLK_F8 && !(mods & KMOD_SHIFT) && g_set.enhanced &&
+                lb_net_guest_state() <= 0 && lb_demo_state() == 0) {
+                g_set.fit_small_maps = !g_set.fit_small_maps;
+                if (g_set.fit_small_maps) g_set.pixel_scale = 1.0f;
+                fit_notice_until = SDL_GetTicks64() + 1400;
+                return true;
+            }
+            if (k == SDLK_F7 && !(mods & KMOD_SHIFT) && lb_net_guest_state() <= 0) {
+                collection_open = !collection_open;
+                return true;
+            }
+            if (k == SDLK_F9 && !(mods & KMOD_SHIFT)) {
+                show_performance = !show_performance;
+                return true;
+            }
+            if (alt_enter || k == SDLK_F11) {
+                request_layout(desktop_layout == DesktopLayout::Window ? DesktopLayout::Full
+                                                                        : DesktopLayout::Window);
+                return true;
+            }
+            if (k == SDLK_F10) {
+                const bool can_split = other_monitor >= 0 && g_set.enhanced;
+                if (mods & KMOD_SHIFT) {
+                    if (can_split) request_layout(DesktopLayout::Dual, true);
+                } else {
+                    request_layout(dual_active || !can_split ? DesktopLayout::Full : DesktopLayout::Dual);
+                }
+                return true;
+            }
+        }
+#endif
         // SG-0027: F5 pause/resume, F6 one frame while paused. Offline only,
         // and not when the key is bound to a DS button.
         if (g_set.tas_keys && (k == SDLK_F5 || k == SDLK_F6) &&
@@ -14816,9 +15110,32 @@ extern "C" bool lb_overlay_event(const SDL_Event* event) {
             // The panel gets the wheel first: scrolling a settings list must
             // not also zoom the battlefield behind it.
             if (io.WantCaptureMouse) return true;
+#ifdef LB_LINUX_DESKTOP
+            if (event->wheel.y != 0 && g_set.wheel_zoom) {
+                // SDL2-compat can put the mouse position in y. Use the precise
+                // delta for direction and keep the same quarter-step per notch.
+                const float precise = event->wheel.preciseY;
+                const bool offline = lb_net_guest_state() <= 0 && lb_demo_state() == 0;
+                const float delta = offline && std::isfinite(precise) && precise != 0.0f
+                                    ? precise : (float)event->wheel.y;
+                const float step = delta > 0.0f ? 0.25f : -0.25f;
+                // Start at the displayed magnification when a map boundary
+                // has clamped the slider's value. Avoid losing several clicks.
+                float base = g_set.pixel_scale;
+                int fw = 0, gw = 0;
+                if (offline && g_set.enhanced && quick_in_battle() &&
+                    lb_overlay_field_rect(nullptr, nullptr, &fw, nullptr, &gw, nullptr) &&
+                    gw > 0 && fw > 0) {
+                    const float shown = (float)fw / (float)gw;
+                    if ((step > 0 && shown > base + 0.04f) || (step < 0 && shown < base - 0.04f))
+                        base = shown;
+                }
+                float s = base + step;
+#else
             if (event->wheel.y != 0 && g_set.wheel_zoom) {
                 const float step = event->wheel.y > 0 ? 0.25f : -0.25f;
                 float s = g_set.pixel_scale + step;
+#endif
                 if (s < 1.0f) s = 1.0f;
                 if (s > 8.0f) s = 8.0f;   // the slider's own range
                 g_set.pixel_scale = s;
@@ -14843,6 +15160,9 @@ extern "C" bool lb_overlay_event(const SDL_Event* event) {
 extern "C" int lb_overlay_shown(void) { return g_visible ? 1 : 0; }
 
 extern "C" bool lb_overlay_wants_mouse(void) {
+#ifdef LB_LINUX_DESKTOP
+    if (collection_open) return true;
+#endif
     return g_ready && ImGui::GetIO().WantCaptureMouse;
 }
 
@@ -16478,6 +16798,33 @@ extern "C" int lb_setting_extra_opponents(void) {
     return forced >= 0 ? forced : (g_set.extra_opponents ? 1 : 0);
 }
 
+#ifdef LB_LINUX_DESKTOP
+extern "C" int lb_fit_small_maps(void) {
+    return g_set.fit_small_maps && lb_net_guest_state() <= 0 && lb_demo_state() == 0;
+}
+extern "C" int lb_smooth_scroll(void) {
+    return g_set.smooth_scroll && lb_net_guest_state() <= 0 && lb_demo_state() == 0;
+}
+extern "C" int lb_fast_pan(void) {
+    return (g_set.fast_pan || g_set.smooth_units) && lb_smooth_scroll() &&
+           !g_visible && !collection_open && !lb_chat_is_open();
+}
+extern "C" int mv_poses(void) { return g_set.smooth_poses; }
+extern "C" int mv_fast(void) { return g_set.fast_pan; }
+extern "C" int mv_enabled(void) { return g_set.smooth_units; }
+
+// Extra display frames reuse the last draw list without advancing UI or simulation.
+extern "C" int lb_redraw_overlay(SDL_Renderer* renderer, int w, int h) {
+    if (!lb_fast_pan() || !renderer || renderer != g_overlay_renderer || !ImGui::GetCurrentContext()) return 0;
+    ImDrawData* data = ImGui::GetDrawData();
+    if (!data || !data->Valid || data->DisplaySize.x != w || data->DisplaySize.y != h) return 0;
+    ImGui_ImplSDLRenderer2_RenderDrawData(data, renderer);
+    return 1;
+}
+extern "C" int lb_auto_quality(void) {
+    return g_set.auto_quality && lb_net_guest_state() <= 0;
+}
+#endif
 extern "C" float lb_setting_pixel_scale(void) {
     static float forced = -1.0f;
     static bool read_env = false;
@@ -16682,6 +17029,9 @@ extern "C" void lb_overlay_shutdown(void) {
     // enough for the guard, but a stale 0-size pair is the honest state after
     // the texture it described is gone.
     top_own_destroy();   // SG-0072
+#ifdef LB_LINUX_DESKTOP
+    g_main_window = nullptr;
+#endif
     if (g_top_tex) { SDL_DestroyTexture(g_top_tex); g_top_tex = nullptr; }
     if (g_field_tex) { SDL_DestroyTexture(g_field_tex); g_field_tex = nullptr; }
     if (g_wide_tex) { SDL_DestroyTexture(g_wide_tex); g_wide_tex = nullptr; }

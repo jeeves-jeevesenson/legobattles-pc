@@ -71,6 +71,14 @@ license.
 
 Nothing is shipped beside the executable: since 0.4.27 it needs no DLLs.
 
+## Optional Linux desktop dependency
+
+The `--desktop` build links the system installation of
+[SoundTouch](https://www.surina.net/soundtouch/) for tempo adjustment during
+manual fast-forward. SoundTouch is copyright Olli Parviainen, licensed under
+the [GNU Lesser General Public License, version 2.1 or later](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html).
+This repository does not bundle the library.
+
 ## Knowledge and data
 
 These projects are credited for what this one learned from them. None of their

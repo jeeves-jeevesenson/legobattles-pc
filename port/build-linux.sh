@@ -3,6 +3,7 @@
 #
 #   ./port/build-linux.sh                 # full build: ROM -> runner -> build/LegoBattles
 #   ./port/build-linux.sh --check         # only verify prerequisites
+#   ./port/build-linux.sh --desktop       # opt in to the Linux desktop enhancements
 #   ./port/build-linux.sh --skip-lift     # reuse an existing port/generated
 #
 # This is the Linux counterpart of port/runner/build.sh + port/lift.sh. Those
@@ -59,12 +60,14 @@ warn() { printf 'warning: %s\n' "$*" >&2; }
 die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 DO_CHECK=0
+DESKTOP=0
 SKIP_EXTRACT="${LB_SKIP_EXTRACT:-0}"
 SKIP_LIFT="${LB_SKIP_LIFT:-0}"
 usage() { sed -n '2,45p' "${BASH_SOURCE[0]}"; }
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
+        --desktop)       DESKTOP=1 ;;
         --check)         DO_CHECK=1 ;;
         --skip-extract)  SKIP_EXTRACT=1 ;;
         --skip-lift)     SKIP_LIFT=1 ;;
@@ -77,6 +80,18 @@ done
 
 # ---------------------------------------------------------------- prerequisites
 log "checking prerequisites"
+if [ "$DESKTOP" = 1 ]; then
+    LB_VERSION="${LB_VERSION:-v0.4.32}"
+    [ "$LB_VERSION" = v0.4.32 ] || die "--desktop targets the v0.4.32 runner source"
+    if [ -n "${NDSRECOMP:-}" ] && [ -z "${LB_RUNNER_TREE:-}" ]; then
+        die "--desktop requires the release runner. Unset NDSRECOMP or use LB_RUNNER_TREE."
+    fi
+    command -v pkg-config >/dev/null && pkg-config --exists soundtouch ||
+        die "--desktop needs SoundTouch development files and pkg-config"
+    pkg-config --atleast-version=2.0.18 sdl2 ||
+        die "--desktop needs SDL2 2.0.18 or newer (or sdl2-compat)"
+    command -v sha256sum >/dev/null || die "--desktop needs sha256sum"
+fi
 for tool in gcc g++ cmake make python3 sha1sum; do
     command -v "$tool" >/dev/null 2>&1 || die "missing '$tool' (install your distro's build-essential/cmake/python3)"
 done
@@ -156,6 +171,11 @@ bootstrap() {
         curl -fL --retry 3 -o "$zip" \
             "https://github.com/AgitationSkeleton/legobattles-pc/releases/download/$ver/LegoBattles-PC-$num-runner-source.zip" \
             || die "could not download $ver runner source (set LB_VERSION or NDSRECOMP)"
+    fi
+    if [ "$DESKTOP" = 1 ]; then
+        digest=d2a5e49d5cf3dee8478996343bb64e096b5e6e1273802d202aae1cd7ed746dbf
+        printf '%s  %s\n' "$digest" "$zip" | sha256sum --check --status ||
+            die "unexpected v0.4.32 runner source archive. Check $zip"
     fi
     dest="$CACHE/runner-source-$num"
     if [ ! -f "$dest/runner/CMakeLists.txt" ]; then
@@ -492,6 +512,11 @@ patch("lb_filedlg.cpp", 'extern "C" void lb_open_session_log(void) {}\n',
 
 print("  %d CMake fix(es) applied" % changed)
 PY
+
+if [ "$DESKTOP" = 1 ]; then
+    log "applying the Linux desktop hooks"
+    python3 "$PORT/runner/linux/assemble.py" "$TREE"
+fi
 
 log "configuring the runner with the native toolchain"
 # Clang compiles the giant generated banks far faster than GCC. Use it when

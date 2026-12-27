@@ -1,0 +1,134 @@
+"""Buffer cutscene audio and keep manual fast-forward separate from intro skipping."""
+
+from pathlib import Path
+
+from anchors import Source
+
+
+def apply(tree: Path) -> None:
+    source = Source(tree / "runner/src/frontend.cpp")
+    source.replace(
+        r"""        if (audio_pace_floor > kAudioQueueFrames + kGlideStepFrames)
+            audio_pace_floor -= kGlideStepFrames;
+        else
+            audio_pace_floor = kAudioQueueFrames;
+""",
+        r"""        // One additional movie frame of sound for the decoder's bursts. Gameplay stays at the original floor.
+        const uint32_t lb_floor = lb_visuals_theatre_active() ? kAudioQueueFrames + 2048u : kAudioQueueFrames;
+        if (audio_pace_floor > lb_floor + kGlideStepFrames)
+            audio_pace_floor -= kGlideStepFrames;
+        else
+            audio_pace_floor = lb_floor;
+""",
+    )
+    source.replace(
+        '#include "frontend.h"\n',
+        r"""#include "frontend.h"
+#include <SoundTouch.h>
+""",
+    )
+    source.replace(
+        '    std::atomic<uint64_t> underruns{0};\n',
+        r"""    const bool measure = std::getenv("LB_FF_AUDIO_LOG") != nullptr;
+    std::atomic<uint64_t> audible{0}, callbacks{0};
+    std::atomic<uint64_t> underruns{0};
+""",
+    )
+    source.replace(
+        '    if (take < requested && queue->started.load(std::memory_order_relaxed))\n',
+        r"""    if (queue->measure) {
+        queue->callbacks.fetch_add(1,std::memory_order_relaxed);
+        for (unsigned j=0;j<2*take;j++) if (std::abs(int(output[j]))>10) {
+            queue->audible.fetch_add(1,std::memory_order_relaxed); break;
+        }
+    }
+    if (take < requested && queue->started.load(std::memory_order_relaxed))
+""",
+    )
+    source.replace(
+        '                     bool throttle, uint32_t pace_floor, bool& queue_error) {\n',
+        '                     bool throttle, uint32_t pace_floor, bool& queue_error, int& fade) {\n',
+    )
+    source.replace(
+        '        const uint32_t frames = nds_spu_read_output(samples.data(), 1024);\n',
+        '        uint32_t frames = nds_spu_read_output(samples.data(), 1024);\n',
+    )
+    source.replace(
+        '            if (kAudioCapacityFrames - queue.count >= frames) {\n',
+        r"""            if (fade) {
+                const unsigned overlap = std::min({frames,queue.count,(unsigned)fade});
+                queue.write = (queue.write+kAudioCapacityFrames-overlap)%kAudioCapacityFrames;
+                queue.count -= overlap;
+                for (unsigned i=0;i<overlap;i++) for(unsigned c=0;c<2;c++) {
+                    const int old = queue.samples[2*((queue.write+i)%kAudioCapacityFrames)+c];
+                    const int j = 2*i+c;
+                    samples[j] = (old*int(overlap-i)+samples[j]*int(i+1))/int(overlap+1);
+                }
+                fade = 0;
+            }
+            if (kAudioCapacityFrames - queue.count >= frames) {
+""",
+    )
+    source.replace(
+        r"""
+uint64_t environment_u64(const char* name) {
+""",
+        r"""
+#include "lb_turbo.inc"
+
+uint64_t environment_u64(const char* name) {
+""",
+    )
+    source.replace(
+        '    bool turbo_pressed = false;\n',
+        r"""    TurboAudio ff_audio;
+    bool intro_skip = false;
+    bool turbo_pressed = false;
+""",
+    )
+    source.replace(
+        r"""        const bool lb_turbo_want =
+            turbo_pressed || lb_boot_skip_wanted();  /* SG-0016 */
+        if (lb_turbo_want != turbo_active) {
+            turbo_active = lb_turbo_want;
+""",
+        r"""        const bool skip_now = lb_boot_skip_wanted();
+        const bool manual_before = turbo_active && !intro_skip;
+        turbo_active = turbo_pressed || skip_now;
+        if (skip_now != intro_skip) {
+            intro_skip = skip_now;
+""",
+    )
+    source.replace(
+        r"""            std::fprintf(stderr, "[sdl] turbo %s\n",
+                         turbo_active ? "on" : "off");
+""",
+        r"""        }
+        const bool manual_ff = turbo_active && !intro_skip;
+        if (manual_before != manual_ff) {
+            if (manual_ff) {
+                ff_audio.begin(audio_queue);
+                audio_start_threshold = kAudioQueueFrames;
+            } else ff_audio.finish(audio, audio_queue);
+            std::fprintf(stderr,"[sdl] turbo %s\n",manual_ff ? "on" : "off");
+""",
+    )
+    source.replace(
+        r"""        if (turbo_active) {
+            discard_spu_output();
+""",
+        r"""        if (intro_skip) {
+            discard_spu_output();
+        } else if (manual_ff) {
+            queued = ff_audio.pump(audio,audio_queue);
+""",
+    )
+    source.replace(
+        '                audio_queue_error);\n',
+        '                audio_queue_error, ff_audio.fade);\n',
+    )
+    source.replace(
+        '        if (audio && !audio_started && !turbo_active &&\n',
+        '        if (audio && !audio_started && !intro_skip &&\n',
+    )
+    source.write()
