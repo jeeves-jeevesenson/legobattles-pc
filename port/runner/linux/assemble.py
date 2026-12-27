@@ -9,27 +9,34 @@ import argparse
 import shutil
 from pathlib import Path
 
+import audio
+import compositor
+import coverage
 import decode
 import display
-import audio
-import view
-import coverage
-import terrain
+import presentation
 import runtime
+import terrain
+import view
 
 PORT = Path(__file__).resolve().parents[1]
 SOURCES = (
-    "lb_overlay.cpp",
-    "lb_display.inc",
     "lb_collection.inc",
-    "lb_turbo.inc",
-    "lb_widemap.cpp",
-    "lb_patches.cpp",
-    "lb_hud.cpp",
+    "lb_display.inc",
     "lb_hires_front.inc",
     "lb_hires_soft.inc",
+    "lb_hud.cpp",
+    "lb_motion.inc",
+    "lb_overlay.cpp",
     "lb_pace.inc",
+    "lb_patches.cpp",
+    "lb_phase.inc",
+    "lb_refresh.inc",
+    "lb_scroll.inc",
+    "lb_tracker.inc",
+    "lb_turbo.inc",
     "lb_visuals.cpp",
+    "lb_widemap.cpp",
 )
 
 
@@ -49,6 +56,8 @@ def assemble(tree: Path) -> None:
     view.apply(tree)
     coverage.apply(tree)
     terrain.apply_map(tree)
+    compositor.apply(tree)
+    presentation.apply(tree)
     runtime.apply(tree)
 
     with cmake.open("a", encoding="utf-8") as config:

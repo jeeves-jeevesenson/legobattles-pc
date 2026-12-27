@@ -619,6 +619,12 @@ bool card_tint = false;
     bool fit_small_maps = true;
     bool auto_quality = true;
 #endif
+#ifdef LB_LINUX_DESKTOP
+    bool smooth_scroll = true;
+    bool smooth_units = true;
+    bool smooth_poses = true;
+    bool fast_pan = true;
+#endif
     bool wheel_zoom = true;          // the mouse wheel sets Magnification
     bool lobby_map_fix = true;       // docs/455: the lobby's map label follows the map
     bool lobby_server_label = true;  // SG-0029: "Game Lobby (server)" while hosting/joined
@@ -1175,6 +1181,12 @@ static std::string settings_text() {
     json_put_str(o, "custom_names", g_set.custom_names, true);   // SG-0128
     std::snprintf(buf, sizeof buf, "  \"wheel_zoom\": %s,\n", g_set.wheel_zoom ? "true" : "false"); o += buf;
 #ifdef LB_LINUX_DESKTOP
+    std::snprintf(buf, sizeof buf, "  \"smooth_scroll\": %s,\n", g_set.smooth_scroll ? "true" : "false"); o += buf;
+    std::snprintf(buf, sizeof buf, "  \"smooth_units\": %s,\n", g_set.smooth_units ? "true" : "false"); o += buf;
+    std::snprintf(buf, sizeof buf, "  \"smooth_poses\": %s,\n", g_set.smooth_poses ? "true" : "false"); o += buf;
+    std::snprintf(buf, sizeof buf, "  \"fast_pan\": %s,\n", g_set.fast_pan ? "true" : "false"); o += buf;
+#endif
+#ifdef LB_LINUX_DESKTOP
     std::snprintf(buf, sizeof buf, "  \"fit_small_maps\": %s,\n", g_set.fit_small_maps ? "true" : "false"); o += buf;
     std::snprintf(buf, sizeof buf, "  \"auto_quality\": %s,\n", g_set.auto_quality ? "true" : "false"); o += buf;
 #endif
@@ -1541,6 +1553,12 @@ extern "C" void lb_settings_load(void) {
     json_get_int(s, "default_opponent", &g_set.default_opponent);   // docs/392
     json_get_bool(s, "extra_opponents", &g_set.extra_opponents);     // docs/384
     json_get_bool(s, "wheel_zoom", &g_set.wheel_zoom);
+#ifdef LB_LINUX_DESKTOP
+    json_get_bool(s, "smooth_scroll", &g_set.smooth_scroll);
+    json_get_bool(s, "smooth_units", &g_set.smooth_units);
+    json_get_bool(s, "smooth_poses", &g_set.smooth_poses);
+    json_get_bool(s, "fast_pan", &g_set.fast_pan);
+#endif
 #ifdef LB_LINUX_DESKTOP
     json_get_bool(s, "fit_small_maps", &g_set.fit_small_maps);
     json_get_bool(s, "auto_quality", &g_set.auto_quality);
@@ -2260,6 +2278,25 @@ void tab_display() {
     help("How big each game pixel is drawn. A bigger window shows more\n"
          "of the map, up to 1728 by 768 game pixels depending on aspect ratio.");
     badge(WIRED);
+    ImGui::Checkbox("Smooth camera scrolling", &g_set.smooth_scroll);
+    help("Show intermediate camera positions between game updates in offline battles.");
+    badge(WIRED);
+    if (g_set.smooth_scroll) {
+        ImGui::Checkbox("Smooth unit movement", &g_set.smooth_units);
+        help("Move visible units and health bars between game updates.\n"
+             "Crowded or obscured units keep their original timing.");
+        badge(WIRED);
+        if (g_set.smooth_units) {
+            ImGui::Checkbox("Smooth sprite animation", &g_set.smooth_poses);
+            help("Interpolate matching edges between similar poses.\n"
+                 "Distinct poses, overlaps and fog keep the original frames.");
+            badge(WIRED);
+        }
+        ImGui::Checkbox("High refresh motion", &g_set.fast_pan);
+        help("Use extra frames on supported displays up to 150 FPS when performance allows.\n"
+             "Game speed stays the same. Turn off to limit smoothing to 60 FPS.");
+        badge(WIRED);
+    }
     ImGui::Checkbox("Fit small maps (F8)", &g_set.fit_small_maps);
     help("Fit the whole mission into the window when zooming out. Unused space\n"
          "appears around the map. Disable to fill the screen. Offline Enhanced mode only.");
@@ -11591,8 +11628,10 @@ void tab_general() {
     if (!tab_begin("General")) return;
     guide("Version, updates and Discord status.");
 #ifdef LB_LINUX_DESKTOP
-    ImGui::TextUnformatted("F7    Campaign collection     F8    Fit map or fill screen");
-    ImGui::TextUnformatted("F11   Fullscreen     F10   Dual fullscreen     Shift+F10   Swap displays");
+    ImGui::TextUnformatted("F7    Campaign collection     F8    Fit map or fill screen     F9    Performance");
+    ImGui::TextUnformatted("F10   Dual fullscreen     Shift+F10   Swap displays     F11   Fullscreen");
+    ImGui::TextDisabled("Scroll to zoom. Hold Tab to fast-forward with audio in single-player.");
+    ImGui::Separator();
 #endif
     ImGui::Text("Version: %s", lb_port_version());
     ImGui::Spacing();
@@ -13706,6 +13745,46 @@ void menu_apply_env_tab() {
 
 #ifdef LB_LINUX_DESKTOP
 #include "lb_collection.inc"
+
+extern "C" unsigned lb_display_presents(void);
+extern "C" unsigned qol_pans(void);
+extern "C" unsigned mv_count(void);
+extern "C" int qol_model_max(void);
+static bool show_performance = false;
+
+static void draw_performance() {
+    if (!show_performance || g_visible || collection_open) return;
+    static Uint64 last = 0;
+    static unsigned prev = 0, last_shown = 0;
+    static float fps = 0, steps = 0;
+    const Uint64 now = SDL_GetTicks64();
+    if (!last || now - last >= 1000) {
+        const unsigned shown = lb_display_presents();
+        const unsigned generated = qol_pans();
+        if (last) {
+            fps = 1000.f * (shown - last_shown) / (now - last);
+            steps = 1000.f * (generated - prev) / (now - last);
+        }
+        last_shown = shown;
+        prev = generated;
+        last = now;
+    }
+    char buf[144];
+    const ImVec2 size = ImGui::GetIO().DisplaySize;
+    std::snprintf(buf, sizeof buf, "%.1f FPS   /   %.0f x %.0f   /   3D max %dx   /   "
+                  "%.0f intermediate frames/s   /   %u units smoothed",
+                  fps, size.x, size.y, qol_model_max(), steps, mv_count());
+    ImVec2 ts = ImGui::CalcTextSize(buf);
+    if (ts.x + 20 > size.x) {
+        std::snprintf(buf, sizeof buf, "%.1f FPS   /   3D max %dx", fps, qol_model_max());
+        ts = ImGui::CalcTextSize(buf);
+    }
+    const float x = (size.x - ts.x) / 2;
+    if (x < 10) return;
+    ImDrawList* fg = ImGui::GetForegroundDrawList();
+    fg->AddRectFilled(ImVec2(x - 9, 9), ImVec2(x + ts.x + 9, ts.y + 19), IM_COL32(12, 24, 46, 226), 6.f);
+    fg->AddText(ImVec2(x, 14), IM_COL32(229, 241, 255, 255), buf);
+}
 #endif
 void draw_panels() {
     menu_apply_env_tab();
@@ -14403,6 +14482,7 @@ extern "C" void lb_overlay_draw(SDL_Window* window, SDL_Renderer* renderer) {
     }
     if (g_visible) draw_panels();
 #ifdef LB_LINUX_DESKTOP
+    draw_performance();
     draw_collection();
 #endif
     v2_cmd_tick();          // docs/506: a command key's blue button
@@ -14894,6 +14974,10 @@ extern "C" bool lb_overlay_event(const SDL_Event* event) {
             }
             if (k == SDLK_F7 && !(mods & KMOD_SHIFT) && lb_net_guest_state() <= 0) {
                 collection_open = !collection_open;
+                return true;
+            }
+            if (k == SDLK_F9 && !(mods & KMOD_SHIFT)) {
+                show_performance = !show_performance;
                 return true;
             }
             if (alt_enter || k == SDLK_F11) {
@@ -16717,6 +16801,25 @@ extern "C" int lb_setting_extra_opponents(void) {
 #ifdef LB_LINUX_DESKTOP
 extern "C" int lb_fit_small_maps(void) {
     return g_set.fit_small_maps && lb_net_guest_state() <= 0 && lb_demo_state() == 0;
+}
+extern "C" int lb_smooth_scroll(void) {
+    return g_set.smooth_scroll && lb_net_guest_state() <= 0 && lb_demo_state() == 0;
+}
+extern "C" int lb_fast_pan(void) {
+    return (g_set.fast_pan || g_set.smooth_units) && lb_smooth_scroll() &&
+           !g_visible && !collection_open && !lb_chat_is_open();
+}
+extern "C" int mv_poses(void) { return g_set.smooth_poses; }
+extern "C" int mv_fast(void) { return g_set.fast_pan; }
+extern "C" int mv_enabled(void) { return g_set.smooth_units; }
+
+// Extra display frames reuse the last draw list without advancing UI or simulation.
+extern "C" int lb_redraw_overlay(SDL_Renderer* renderer, int w, int h) {
+    if (!lb_fast_pan() || !renderer || renderer != g_overlay_renderer || !ImGui::GetCurrentContext()) return 0;
+    ImDrawData* data = ImGui::GetDrawData();
+    if (!data || !data->Valid || data->DisplaySize.x != w || data->DisplaySize.y != h) return 0;
+    ImGui_ImplSDLRenderer2_RenderDrawData(data, renderer);
+    return 1;
 }
 extern "C" int lb_auto_quality(void) {
     return g_set.auto_quality && lb_net_guest_state() <= 0;
