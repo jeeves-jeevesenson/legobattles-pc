@@ -154,4 +154,45 @@ extern "C" int lb_pace_field_frame(void);   /* docs/513 */
         '                std::to_string(fps).substr(0, 4) + " FPS";\n',
         '                std::to_string(fps).substr(0, fps>=100.0 ? 5 : 4) + " FPS";\n',
     )
+    source.replace(
+        'extern "C" int lb_comp_begin(int screen);   /* docs/484, gpu2d.cpp */\n',
+        'extern "C" int lb_comp_begin(int screen);   /* docs/484, gpu2d.cpp */\n'
+        'extern "C" int lb_picture_hold_ahead(void);\n',
+    )
+    source.replace(
+        '                nds_gpu2d_invalidate_hd_frame();\n'
+        '                lb_hires_prepare();   /* docs/434 */\n',
+        '                static const uint32_t* lb_kept_px = nullptr;\n'
+        '                static uint16_t lb_kept_w = 0;\n'
+        '                static int lb_kept_screen = -1;\n'
+        '                const bool lb_keep_field =\n'
+        '                    lb_kept_px && lb_kept_screen == lb_comp_field_screen() &&\n'
+        '                    (options.adaptive_screens &\n'
+        '                     (lb_kept_screen ? NDS_ADAPTIVE_BOTTOM : NDS_ADAPTIVE_TOP)) &&\n'
+        '                    lb_picture_hold_ahead() != 0;\n'
+        '                if (!lb_keep_field) {\n'
+        '                    nds_gpu2d_invalidate_hd_frame();\n'
+        '                    lb_hires_prepare();   /* docs/434 */\n'
+        '                }\n',
+    )
+    source.replace(
+        '                    lb_wrap_inflight = lb_comp_begin(lb_fs) != 0;\n',
+        '                    lb_wrap_inflight = lb_keep_field || lb_comp_begin(lb_fs) != 0;\n',
+    )
+    source.replace(
+        '                    lb_px[lb_fs] = lb_comp_join(&lb_pw[lb_fs]);\n'
+        '                    lb_w_ticks += SDL_GetPerformanceCounter() - lb_j0;\n',
+        '                    if (lb_keep_field) {\n'
+        '                        lb_px[lb_fs] = lb_kept_px;\n'
+        '                        lb_pw[lb_fs] = lb_kept_w;\n'
+        '                    } else {\n'
+        '                        lb_px[lb_fs] = lb_comp_join(&lb_pw[lb_fs]);\n'
+        '                    }\n'
+        '                    lb_w_ticks += SDL_GetPerformanceCounter() - lb_j0;\n'
+        '                    if (!lb_keep_field) {\n'
+        '                        lb_kept_px = lb_px[lb_fs];\n'
+        '                        lb_kept_w = lb_pw[lb_fs];\n'
+        '                        lb_kept_screen = lb_fs;\n'
+        '                    }\n',
+    )
     source.write()

@@ -25,6 +25,7 @@ SOURCES = (
     "lb_collection.inc",
     "lb_display.inc",
     "lb_frame_trace.h",
+    "lb_held.inc",
     "lb_hires_front.inc",
     "lb_hires_soft.inc",
     "lb_hud.cpp",

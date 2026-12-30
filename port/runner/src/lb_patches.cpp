@@ -3739,9 +3739,11 @@ static void lb_governor_pass(void) {
 // The parity is taken at every pass start (NitroMain's first clock read: the
 // pass begins at the next VBlank), so an overrun moves it. LB_PICTURE_HOLD=0
 // turns it off; 1 (default) and 2 are the two phases (measurements).
+#include "lb_held.inc"
 static uint32_t g_hold_start_vb = 0u;
 static bool g_hold_have = false;
 static bool g_hold_engaged = false;   // docs/513: the hold's conditions held last frame
+static HeldPicture g_held;
 // docs/513: the frontend's pacer keeps its schedule through one late frame
 // while the hold is engaged. LB_PACE_PAIR=0 turns that off (measurements).
 extern "C" int lb_pace_pair_keep(void) {
@@ -3781,10 +3783,10 @@ extern "C" int lb_picture_hold_frame(const uint32_t* top, const uint32_t* bot, u
         int cx = 0, cy = 0;
         if (lb_field_camera(&cx, &cy)) {
             g_hold_engaged = true;
-            const int32_t d = (int32_t)(bus_read_u32(kVBlankCounter) - g_hold_start_vb);
-            if (d >= -3 && d <= 4) hold = ((d & 1) != 0) == (mode == 1);
+            hold = lb_held_parity(bus_read_u32(kVBlankCounter), g_hold_start_vb, mode);
         }
     }
+    hold = g_held.settle(hold);
     // LB_HOLDLOG=1: how many frames apart the PRESENTED field picture changes
     // (a sampled hash of each upload), every 600 frames.
     static const bool log = std::getenv("LB_HOLDLOG") != nullptr;
@@ -3832,10 +3834,17 @@ extern "C" int lb_picture_hold_frame(const uint32_t* top, const uint32_t* bot, u
 // that frame a learned delay later, so the pictures land evenly.
 extern "C" int lb_pace_field_frame(void) {
     if (!g_hold_engaged || !g_hold_have) return 0;
-    const int32_t d = (int32_t)(bus_read_u32(kVBlankCounter) - g_hold_start_vb);
-    if (d < -3 || d > 4) return 1;
-    const bool hold = ((d & 1) != 0) == (picture_hold_mode() == 1);
-    return hold ? 0 : 1;
+    return lb_held_parity(bus_read_u32(kVBlankCounter), g_hold_start_vb, picture_hold_mode()) ? 0 : 1;
+}
+extern "C" int lb_picture_hold_ahead(void) {
+    static const bool allowed = [] {
+        const char* v = std::getenv("LB_HOLD_SKIP");
+        return !(v && v[0] == '0' && v[1] == '\0');
+    }();
+    return g_held.ahead(g_hold_engaged && g_hold_have && lb_cadence_effective() == 30, allowed,
+                        bus_read_u32(kVBlankCounter), g_hold_start_vb, picture_hold_mode())
+               ? 1
+               : 0;
 }
 
 #ifndef LB_PACEK_DEFAULT
