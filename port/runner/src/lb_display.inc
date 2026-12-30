@@ -31,6 +31,7 @@ static int select_other(int primary) {
 }
 
 static void request_layout(DesktopLayout which, bool swap = false) {
+    if (!swap && !display_dirty && desktop_layout == which) return;
     if (swap && other_monitor >= 0) main_monitor = other_monitor;
     desktop_layout = which;
     display_dirty = display_write = true;
@@ -75,13 +76,20 @@ static void display_tick(SDL_Window* window) {
     if (main_monitor < 0 || main_monitor >= SDL_GetNumVideoDisplays()) main_monitor = 0;
     other_monitor = select_other(main_monitor);
     if (dual_active || desktop_layout != DesktopLayout::Window) top_own_destroy();
-    dual_active = false;
-    if (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN)
-        SDL_SetWindowFullscreen(window, 0);
-    if (desktop_layout != DesktopLayout::Window) {
-        if (!make_full(window, main_monitor)) desktop_layout = DesktopLayout::Window;
-        dual_active = desktop_layout == DesktopLayout::Dual && other_monitor >= 0 && enhanced;
+    // Full and dual use the same main desktop window. A mode reset here
+    // can block the audio producer for two compositor transitions.
+    const auto flags = SDL_GetWindowFlags(window);
+    const bool fullscreen = desktop_layout != DesktopLayout::Window;
+    const bool keep_main = fullscreen &&
+        (flags & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP &&
+        !(flags & SDL_WINDOW_MINIMIZED) && SDL_GetWindowDisplayIndex(window) == main_monitor;
+    if (!keep_main) {
+        if (flags & SDL_WINDOW_FULLSCREEN)
+            SDL_SetWindowFullscreen(window, 0);
+        if (fullscreen && !make_full(window, main_monitor))
+            desktop_layout = DesktopLayout::Window;
     }
+    dual_active = desktop_layout == DesktopLayout::Dual && other_monitor >= 0 && enhanced;
     if (display_write) {
         display_write = false;
         const std::string path = settings_path("display.cfg");
