@@ -7476,6 +7476,7 @@ extern "C" int lb_setting_top_own_window(void) { return top_own_wanted() ? 1 : 0
 static void top_own_destroy() {
 #ifdef LB_LINUX_DESKTOP
     RestoreDesktopGL restore;
+    companion_cache.invalidate();
 #endif
     if (g_top_wtex) { SDL_DestroyTexture(g_top_wtex); g_top_wtex = nullptr; }
     g_top_wtex_w = g_top_wtex_h = 0;
@@ -7648,6 +7649,7 @@ static void top_own_draw(SDL_Renderer* main_ren, const void* src) {
 #endif
     if (!g_top_win && !top_own_create(main_ren)) {
 #ifdef LB_LINUX_DESKTOP
+        companion_cache.invalidate();
         if (dual_active) {
             request_layout(DesktopLayout::Full);
             return;
@@ -7680,6 +7682,9 @@ static void top_own_draw(SDL_Renderer* main_ren, const void* src) {
     }
     SDL_Renderer* r = g_top_wren;
     if (!g_top_wtex || g_top_wtex_w != g_top_w || g_top_wtex_h != g_top_h) {
+#ifdef LB_LINUX_DESKTOP
+        companion_cache.invalidate();
+#endif
         if (g_top_wtex) SDL_DestroyTexture(g_top_wtex);
         g_top_wtex = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888,
                                        SDL_TEXTUREACCESS_STREAMING,
@@ -7691,25 +7696,42 @@ static void top_own_draw(SDL_Renderer* main_ren, const void* src) {
         SDL_RenderSetLogicalSize(r, g_top_w, g_top_h);
     }
     if (SDL_GetWindowFlags(g_top_win) & SDL_WINDOW_HIDDEN) {
+#ifdef LB_LINUX_DESKTOP
+        companion_cache.invalidate();
+#endif
         SDL_SetHint(SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN, "1");
         SDL_ShowWindow(g_top_win);
         SDL_SetHint(SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN, "0");
     }
-    SDL_UpdateTexture(g_top_wtex, nullptr, src, g_top_w * (int)sizeof(uint32_t));
-    SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
-    SDL_RenderClear(r);
-    SDL_RenderCopy(r, g_top_wtex, nullptr, nullptr);
     float ax = 0, ay = 0, bx = 0, by = 0;
-    if (top_camera_box(&ax, &ay, &bx, &by)) {
-        SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
-        SDL_Rect rc{(int)ax, (int)ay, (int)(bx - ax), (int)(by - ay)};
-        SDL_RenderDrawRect(r, &rc);
+    const bool has_box = top_camera_box(&ax, &ay, &bx, &by);
+    SDL_Rect rc{0, 0, 0, 0};
+    if (has_box) rc = SDL_Rect{(int)ax, (int)ay, (int)(bx - ax), (int)(by - ay)};
+#ifdef LB_LINUX_DESKTOP
+    const unsigned long long now_ms = SDL_GetTicks64();
+    if (companion_cache.can_skip(dual_active, src, g_top_w, g_top_h, has_box, rc, now_ms)) {
+        return;
+    }
+#endif
+    bool ok = SDL_UpdateTexture(g_top_wtex, nullptr, src, g_top_w * (int)sizeof(uint32_t)) == 0;
+    ok = SDL_SetRenderDrawColor(r, 0, 0, 0, 255) == 0 && ok;
+    ok = SDL_RenderClear(r) == 0 && ok;
+    ok = SDL_RenderCopy(r, g_top_wtex, nullptr, nullptr) == 0 && ok;
+    if (has_box) {
+        ok = SDL_SetRenderDrawColor(r, 255, 255, 255, 255) == 0 && ok;
+        ok = SDL_RenderDrawRect(r, &rc) == 0 && ok;
         if (rc.w > 2 && rc.h > 2) {   // two pixels thick, like the panel's
             SDL_Rect in{rc.x + 1, rc.y + 1, rc.w - 2, rc.h - 2};
-            SDL_RenderDrawRect(r, &in);
+            ok = SDL_RenderDrawRect(r, &in) == 0 && ok;
         }
     }
     SDL_RenderPresent(r);
+#ifdef LB_LINUX_DESKTOP
+    if (ok) companion_cache.commit(dual_active, src, g_top_w, g_top_h, has_box, rc, now_ms);
+    else companion_cache.invalidate();
+#else
+    (void)ok;
+#endif
 }
 
 // A minimap press or drag at picture pixel (lx, ly): the same request the
@@ -7729,9 +7751,16 @@ static void top_own_minimap(int lx, int ly) {
 // through, so the game keeps working while this window has the focus.
 static bool top_own_event(const SDL_Event* e) {
     if (!g_top_win) return false;
+#ifdef LB_LINUX_DESKTOP
+    if (e->type == SDL_RENDER_TARGETS_RESET || e->type == SDL_RENDER_DEVICE_RESET)
+        companion_cache.invalidate();
+#endif
     switch (e->type) {
     case SDL_WINDOWEVENT:
         if (e->window.windowID != g_top_win_id) return false;
+#ifdef LB_LINUX_DESKTOP
+        companion_cache.invalidate();
+#endif
         if (e->window.event == SDL_WINDOWEVENT_CLOSE) {
 #ifdef LB_LINUX_DESKTOP
             if (dual_active) {

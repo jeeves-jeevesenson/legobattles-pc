@@ -8,6 +8,60 @@ static bool dual_active = false;
 
 static void top_own_destroy();
 
+struct CompanionCache {
+    static constexpr int kWidth = 256;
+    static constexpr int kHeight = 192;
+    static constexpr unsigned kBytes = 256u * 192u * 4u;
+    static constexpr unsigned long long kRefreshMs = 250ull;
+
+    bool valid = false;
+    bool has_box = false;
+    SDL_Rect box{0, 0, 0, 0};
+    unsigned long long last_ms = 0;
+    unsigned char pixels[kBytes]{};
+
+    void invalidate() { valid = false; }
+
+    static bool eligible(bool dual, const void* src, int w, int h) {
+        return dual && src != nullptr && w == kWidth && h == kHeight;
+    }
+
+    static bool same_box(bool a_has, const SDL_Rect& a, bool b_has, const SDL_Rect& b) {
+        if (a_has != b_has) return false;
+        if (!a_has) return true;
+        return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
+    }
+
+    bool can_skip(bool dual, const void* src, int w, int h,
+                  bool box_present, const SDL_Rect& box_rect,
+                  unsigned long long now_ms) {
+        if (!eligible(dual, src, w, h)) {
+            invalidate();
+            return false;
+        }
+        if (!valid) return false;
+        if (now_ms < last_ms || (now_ms - last_ms) >= kRefreshMs) return false;
+        if (!same_box(has_box, box, box_present, box_rect)) return false;
+        return std::memcmp(pixels, src, kBytes) == 0;
+    }
+
+    void commit(bool dual, const void* src, int w, int h,
+                bool box_present, const SDL_Rect& box_rect,
+                unsigned long long now_ms) {
+        if (!eligible(dual, src, w, h)) {
+            invalidate();
+            return;
+        }
+        std::memcpy(pixels, src, kBytes);
+        has_box = box_present;
+        box = box_present ? box_rect : SDL_Rect{0, 0, 0, 0};
+        last_ms = now_ms;
+        valid = true;
+    }
+};
+
+static CompanionCache companion_cache;
+
 // A second accelerated renderer may select its own GL context. Return to
 // the frontend's context even when texture creation or fullscreen fails.
 struct RestoreDesktopGL {
@@ -73,6 +127,7 @@ static void display_tick(SDL_Window* window) {
     enhanced = g_set.enhanced;
     if (!display_dirty) return;
     display_dirty = false;
+    companion_cache.invalidate();
     if (main_monitor < 0 || main_monitor >= SDL_GetNumVideoDisplays()) main_monitor = 0;
     other_monitor = select_other(main_monitor);
     if (dual_active || desktop_layout != DesktopLayout::Window) top_own_destroy();

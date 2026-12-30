@@ -1,6 +1,7 @@
 // Exercise the real desktop layout state machine using a deterministic SDL
 // double. Count mode changes, not milliseconds or predicted audio dropouts.
 #include <cassert>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -55,6 +56,91 @@ void Separator() {}
 #include "lb_display.inc"
 static void top_own_destroy() { ++destroys; }
 
+static void test_companion_cache() {
+    static std::uint32_t frame[CompanionCache::kWidth * CompanionCache::kHeight]{};
+    auto fill_frame = [&](std::uint32_t seed) {
+        for (int i = 0; i < CompanionCache::kWidth * CompanionCache::kHeight; ++i) {
+            frame[i] = seed ^ (static_cast<std::uint32_t>(i) * 2654435761u);
+        }
+    };
+    constexpr int W = CompanionCache::kWidth;
+    constexpr int H = CompanionCache::kHeight;
+    const SDL_Rect zero_box{0, 0, 0, 0};
+    const SDL_Rect box_a{12, 24, 48, 36};
+
+    companion_cache.invalidate();
+    fill_frame(0x11223344u);
+
+    assert(!companion_cache.can_skip(false, frame, W, H, false, zero_box, 1000));
+    companion_cache.commit(false, frame, W, H, false, zero_box, 1000);
+    assert(!companion_cache.valid);
+    assert(!companion_cache.can_skip(true, nullptr, W, H, false, zero_box, 1000));
+    assert(!companion_cache.can_skip(true, frame, W - 1, H, false, zero_box, 1000));
+    assert(!companion_cache.can_skip(true, frame, W, H - 1, false, zero_box, 1000));
+    assert(!companion_cache.can_skip(true, frame, W, H, false, zero_box, 1000));
+
+    companion_cache.commit(true, frame, W, H, false, zero_box, 1000);
+    assert(companion_cache.valid);
+    assert(companion_cache.can_skip(true, frame, W, H, false, zero_box, 1016));
+    assert(companion_cache.can_skip(true, frame, W, H, false, SDL_Rect{9, 9, 9, 9}, 1032));
+
+    reinterpret_cast<unsigned char*>(frame)[CompanionCache::kBytes - 1] ^= 0x01u;
+    assert(!companion_cache.can_skip(true, frame, W, H, false, zero_box, 1048));
+    companion_cache.commit(true, frame, W, H, false, zero_box, 1048);
+    assert(companion_cache.can_skip(true, frame, W, H, false, zero_box, 1064));
+
+    assert(!companion_cache.can_skip(true, frame, W, H, true, zero_box, 1080));
+    companion_cache.commit(true, frame, W, H, true, zero_box, 1080);
+    assert(companion_cache.can_skip(true, frame, W, H, true, zero_box, 1096));
+    assert(!companion_cache.can_skip(true, frame, W, H, false, zero_box, 1112));
+
+    assert(!companion_cache.can_skip(true, frame, W, H, true, box_a, 1128));
+    companion_cache.commit(true, frame, W, H, true, box_a, 1128);
+    assert(companion_cache.can_skip(true, frame, W, H, true, box_a, 1144));
+    assert(!companion_cache.can_skip(true, frame, W, H, true, SDL_Rect{13, 24, 48, 36}, 1144));
+    assert(!companion_cache.can_skip(true, frame, W, H, true, SDL_Rect{12, 25, 48, 36}, 1144));
+    assert(!companion_cache.can_skip(true, frame, W, H, true, SDL_Rect{12, 24, 49, 36}, 1144));
+    assert(!companion_cache.can_skip(true, frame, W, H, true, SDL_Rect{12, 24, 48, 37}, 1144));
+    assert(!companion_cache.can_skip(true, frame, W, H, false, box_a, 1144));
+
+    assert(companion_cache.can_skip(true, frame, W, H, true, box_a, 1128 + 249));
+    assert(!companion_cache.can_skip(true, frame, W, H, true, box_a, 1128 + 250));
+    assert(!companion_cache.can_skip(true, frame, W, H, true, box_a, 1127));
+    companion_cache.commit(true, frame, W, H, true, box_a, 1128 + 250);
+    assert(companion_cache.can_skip(true, frame, W, H, true, box_a, 1128 + 250 + 249));
+    assert(!companion_cache.can_skip(true, frame, W, H, true, box_a, 1128 + 250 + 250));
+
+    companion_cache.commit(true, frame, W, H, true, box_a, 2000);
+    assert(companion_cache.can_skip(true, frame, W, H, true, box_a, 2016));
+    companion_cache.invalidate();
+    assert(!companion_cache.valid);
+    assert(!companion_cache.can_skip(true, frame, W, H, true, box_a, 2016));
+
+    companion_cache.commit(true, frame, W, H, true, box_a, 2100);
+    assert(companion_cache.can_skip(true, frame, W, H, true, box_a, 2116));
+    assert(!companion_cache.can_skip(false, frame, W, H, true, box_a, 2132));
+    assert(!companion_cache.valid);
+    assert(!companion_cache.can_skip(true, frame, W, H, true, box_a, 2148));
+
+    companion_cache.commit(true, frame, W, H, true, box_a, 2200);
+    assert(!companion_cache.can_skip(true, frame, 128, 96, true, box_a, 2216));
+    assert(!companion_cache.valid);
+    assert(!companion_cache.can_skip(true, frame, W, H, true, box_a, 2232));
+
+    companion_cache.invalidate();
+    int submissions = 0;
+    for (int tick = 0; tick < 60; ++tick) {
+        const int pic = tick / 4;
+        const unsigned long long now_ms = 10000ull + (static_cast<unsigned long long>(tick) * 1000ull) / 60ull;
+        fill_frame(0x55000000u + static_cast<std::uint32_t>(pic));
+        if (!companion_cache.can_skip(true, frame, W, H, true, box_a, now_ms)) {
+            ++submissions;
+            companion_cache.commit(true, frame, W, H, true, box_a, now_ms);
+        }
+    }
+    assert(submissions == 15);
+}
+
 int main() {
     unsetenv("LB_LAYOUT");
     SDL_Window main;
@@ -98,5 +184,6 @@ int main() {
     fail_mode = true;
     change(DesktopLayout::Full);
     assert(desktop_layout == DesktopLayout::Window && !dual_active);
+    test_companion_cache();
     std::puts("Display transitions, swaps, fallback and mode failure passed.");
 }
