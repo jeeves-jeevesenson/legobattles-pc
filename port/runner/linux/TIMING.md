@@ -35,6 +35,7 @@ Use intervals between successive events of interest within the same scene.
 | late | µs past target before pacing wait | | |
 | skipped | intermediate steps skipped by the scheduling loop | | |
 | suspended | low queue | post-underrun cooldown | unpaired updates |
+| field_x, field_y | displayed field width or height | corresponding guest dimension | HUD setting × 1,000 |
 | press | SDL key or mouse button down dequeued | | |
 | end | recorded events | overflow count | |
 

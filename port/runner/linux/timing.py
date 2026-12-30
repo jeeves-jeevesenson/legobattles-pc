@@ -77,6 +77,19 @@ def apply(tree: Path) -> None:
                 recover_until && SDL_GetTicks64() < recover_until, !lb_pace_pair_keep());
 """ + budget)
 
+    # Record actual geometry after map limits and rounding have been applied.
+    # A wheel tick at a map boundary can leave the destination rect unchanged.
+    rect = 'extern "C" void lb_overlay_set_field_rect(int x, int y, int w, int h,'
+    overlay.replace(rect, 'extern "C" float lb_setting_hud_scale(void);\n' + rect)
+    size = "    g_field_guest_h = guest_height > 0 ? guest_height : 192;"
+    overlay.replace(size, size + """
+    if (lb_trace::frames.enabled() && w > 0 && h > 0) {
+        const float hud = lb_setting_hud_scale();
+        const int scale = std::isfinite(hud) && hud > 0 && hud < 100 ? int(hud * 1000) : 0;
+        lb_trace::frames.record("field_x", w, g_field_guest_w, scale);
+        lb_trace::frames.record("field_y", h, g_field_guest_h, scale);
+    }""")
+
     # Reuse the compositor's existing clock reads. Its worker overlaps the
     # frontend, so these intervals must never be added to host frame times.
     mark = "    g_lb_ctm[i] += std::chrono::duration<double, std::milli>(n - g_lb_ctl).count();"

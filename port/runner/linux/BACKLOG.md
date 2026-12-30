@@ -66,6 +66,19 @@ the build identifier and a reproducible test.
   HUD hit targets. Check straight lines and cuts on both movie screens. Require
   no transient reveals, stale tiles, displaced controls or invented movie detail.
 
+- [ ] **LB-14 · Keep battle controls stable while zooming (LB-04).**
+  Select a builder and keep the same command panel open. Sweep the wheel
+  in both directions, ending at the original zoom. Repeat on a small map
+  with F8 on and off. Check anchors, dimensions, button centers and inside
+  and outside edges in both layouts. Also pan without zooming as a control.
+  Keep the settings overlay, world markers and battle buttons separate.
+
+  Compare `field_x` and `field_y` in the [timing capture](TIMING.md). A change
+  in displayed size divided by guest size can resize the composited buttons
+  even at constant HUD scale. Measure the final visual bounds and click
+  targets together. Require stable control size within raster rounding,
+  no false clicks beside them and unchanged world picking after zoom.
+
 ## P1 — Reduce the cost of a busy battle
 
 - [ ] **LB-05 · Profile the worst frames.** Start with the slowest 1% in the
