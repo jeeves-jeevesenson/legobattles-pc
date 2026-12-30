@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <atomic>
+#include <vector>
 using SDL_AudioDeviceID = int;
 constexpr int kAudioFrequency = 33513982 / 1024;
 constexpr unsigned kAudioCapacityFrames = 65536;
@@ -149,7 +150,7 @@ static bool slowdown_recovery() {
             on.steady_max_queue, on.freq);
         if (off.underruns == 0 || on.underruns != 0)
             return false;
-        if (on.max_queue > 4096u || on.steady_max_queue > 3072u)
+        if (on.max_queue > 4300u || on.steady_max_queue > 4300u)   // 131 ms
             return false;
         if (std::fabs(on.freq - 440.0) > 8.0)
             return false;
@@ -157,8 +158,54 @@ static bool slowdown_recovery() {
     return true;
 }
 
+// Game steps as they come: each one brings two pictures' worth of sound, the first
+// after its heavy part and the second after the light one (measured with 50 units: 17
+// to 22 ms and 4 to 5 ms of work, taken as three to one). The step times are those
+// of the reference laptop with 100 units (median 44 ms, one in twenty 67 ms, the
+// longest 85 ms) and with 50 (34, 45, 63). In calm play the pacing spreads them.
+static bool battle_steps() {
+    const struct { const char* name; std::vector<double> ms; double heavy; bool calm; uint64_t allowed; } fights[] = {
+        {"100 units", {44, 43, 47, 41, 44, 58, 43, 40, 67, 44, 46, 42, 52, 44, 85, 43, 41, 45, 61, 44}, 0.75, false, 0},
+        // Harder than the game: nothing until a step ends. The earlier limits: 111 gaps.
+        {"100 units, all sound at the end of a step",
+         {44, 43, 47, 41, 44, 58, 43, 40, 67, 44, 46, 42, 52, 44, 85, 43, 41, 45, 61, 44}, 1.0, false, 10},
+        {"50 units", {34, 33, 35, 33, 34, 38, 33, 32, 45, 34, 33, 35, 33, 34, 63, 33, 32, 34, 41, 33}, 0.75, false, 0},
+        {"no fight", {33.43, 36.43, 30.43, 33.43, 38.43, 28.43}, 0.5, true, 0},
+    };
+    bool good = true;
+    for (const auto& fight : fights) {
+        AudioQueue q;
+        q.count = 3812u;   // so that calm play comes down to the 3055 seen in the game
+        std::array<int16_t, kAudioRecoveryMaxScratchFrames * 2u> buf{};
+        double now = 0.0, next = 1024.0 * 1000.0 / kAudioFrequency;
+        uint64_t gaps = 0, stretched = 0;
+        unsigned least = q.count, most = 0;
+        for (int step = 0; step < 600; ++step) {
+            const double ms = fight.ms[size_t(step) % fight.ms.size()];
+            for (double part : {fight.heavy, 1.0 - fight.heavy}) {
+                now += ms * part;
+                while (now >= next) {
+                    gaps += q.count < 1024u;
+                    q.count -= std::min(q.count, 1024u);
+                    least = std::min(least, q.count);
+                    next += 1024.0 * 1000.0 / kAudioFrequency;
+                }
+                const uint32_t frames = lb_audio_recover_block(
+                    buf.data(), 547u, kAudioRecoveryMaxScratchFrames, q.count);
+                stretched += frames - 547u;
+                q.count += frames;
+                if (step >= 100) most = std::max(most, q.count);
+            }
+        }
+        std::printf("Game steps, %s: gaps=%llu queue %u to %u stretched=%.1f%%\n", fight.name,
+                    static_cast<unsigned long long>(gaps), least, most, stretched / (600.0 * 1094.0) * 100.0);
+        good = good && gaps <= fight.allowed && (!fight.calm || !stretched) && (fight.calm || most <= 4300u);
+    }
+    return good;
+}
+
 static bool recovery_edges() {
-    // Exact healthy bypass at and above the 1600-frame threshold.
+    // Exact healthy bypass at and above the threshold.
     {
         std::array<int16_t, kAudioRecoveryMaxScratchFrames * 2u> buf{};
         for (uint32_t i = 0; i < 547u; ++i) {
@@ -166,7 +213,7 @@ static bool recovery_edges() {
             buf[2u * i + 1u] = int16_t((i * 257u) % 60000u - 30000);
         }
         const auto orig = buf;
-        for (uint32_t q : {1600u, 3072u}) {
+        for (uint32_t q : {kAudioRecoveryThresholdFrames, 3072u}) {
             const uint32_t out = lb_audio_recover_block(
                 buf.data(), 547u, kAudioRecoveryMaxScratchFrames, q);
             if (out != 547u || buf != orig)
@@ -283,7 +330,8 @@ static bool recovery_edges() {
         std::array<int16_t, kAudioRecoveryMaxScratchFrames * 2u> mild_buf{};
         std::array<int16_t, kAudioRecoveryMaxScratchFrames * 2u> severe_buf{};
         const uint32_t mild = lb_audio_recover_block(
-            mild_buf.data(), 547u, kAudioRecoveryMaxScratchFrames, 1500u);
+            mild_buf.data(), 547u, kAudioRecoveryMaxScratchFrames,
+            kAudioRecoveryThresholdFrames - 100u);
         const uint32_t severe = lb_audio_recover_block(
             severe_buf.data(), 547u, kAudioRecoveryMaxScratchFrames, 0u);
         if (!(547u < mild && mild < severe && severe <= 547u + 350u))
@@ -341,7 +389,7 @@ int main() {
         if (!n || q.underruns || fabs(freq - 440) > 8)
             return 1;
     }
-    if (!slowdown_recovery() || !recovery_edges())
+    if (!slowdown_recovery() || !battle_steps() || !recovery_edges())
         return 1;
     return 0;
 }

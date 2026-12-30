@@ -1,7 +1,11 @@
 // Normal-speed audio underrun recovery: extend one raw stereo block in place
 // with a single waveform-matched backwards jump when the SDL queue runs low.
-constexpr uint32_t kAudioRecoveryThresholdFrames = 1600u;
-constexpr uint32_t kAudioRecoverySevereFrames = 800u;
+// The device takes 1024 frames at a time, and in a battle of a hundred units a
+// game step lasts up to 85 ms. So the stretching starts while more than two reads
+// are left, not only when the queue is nearly empty. In calm play it was never
+// below 3055.
+constexpr uint32_t kAudioRecoveryThresholdFrames = 2800u;
+constexpr uint32_t kAudioRecoverySevereFrames = 2000u;
 constexpr uint32_t kAudioRecoveryXfadeFrames = 96u;  // ~2.9 ms at 32728 Hz
 constexpr uint32_t kAudioRecoveryMinFrames = 256u;
 constexpr uint32_t kAudioRecoverySearchRadius = 50u;
@@ -19,14 +23,14 @@ inline uint32_t lb_audio_recover_block(int16_t* samples, uint32_t frames,
         frames < kAudioRecoveryMinFrames || max_frames <= frames)
         return frames;
 
-    // Ramp target extension from 15% near the 1600-frame threshold up to 55%
-    // in severe deficit (<= 800 frames), peaking around ~60% after lag search.
+    // Ramp target extension from 5% near the threshold up to 55% in severe
+    // deficit, peaking around ~60% after lag search.
     uint32_t target_permille = 550u;
     if (queued_frames > kAudioRecoverySevereFrames) {
         const uint32_t above = queued_frames - kAudioRecoverySevereFrames;
         const uint32_t span =
             kAudioRecoveryThresholdFrames - kAudioRecoverySevereFrames;
-        target_permille = 550u - (400u * above) / span;
+        target_permille = 550u - (500u * above) / span;
     }
 
     const uint32_t xfade = kAudioRecoveryXfadeFrames;
