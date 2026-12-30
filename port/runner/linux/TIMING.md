@@ -101,3 +101,12 @@ dimensions, element positions or pointer mapping. Use them to spot unexpected
 scale changes or unequal axes within a window, then inspect raw timestamped
 `field_x`/`field_y` rows and rendered HUD geometry before diagnosing HUD
 drift.
+
+The summary reports `prep` phase durations (column `b`, in µs) within the
+selected window under `prep_us` with keys `setup`, `wait_3d`, `wait_high_res`,
+`wide_map`, `hud` and `remaining` for phase indices `0` through `5`, in that
+order. Each phase reports nearest-rank `p50`, `p95` and `p99` percentiles, or
+`null` percentiles when no samples for that phase fall in the window. Any
+`prep` row in the window with a phase index outside `0`–`5` is ignored in
+`prep_us` and counted in `unknown_prep_events`. Do not sum per-phase
+percentiles to estimate total preparation time.

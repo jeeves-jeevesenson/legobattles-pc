@@ -108,6 +108,79 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(result["field_magnification_x"], [2, 2.5])
         self.assertEqual(result["field_magnification_y"], [])
 
+    def test_prep_phases_and_unknown_indices(self):
+        rows = ["time_us,event,a,b,c"]
+        durations = [((i * 7) % 20 + 1) * 10 for i in range(20)]
+        for i, dur in enumerate(durations):
+            rows.append(f"{100 + i * 10},prep,0,{dur},999")
+        rows.extend([
+            "500,prep,1,250,0",
+            "510,prep,3,400,0",
+            "520,prep,3,100,0",
+            "530,prep,4,75,0",
+            "540,prep,5,600,0",
+            "550,prep,5,300,0",
+            "560,prep,-1,9999,0",
+            "570,prep,6,8888,0",
+            "580,prep,42,7777,0",
+        ])
+        rows.append(f"600,end,{len(rows) - 1},0,0")
+        trace = "\n".join(rows) + "\n"
+
+        result = summarize(io.StringIO(trace))
+        self.assertEqual(
+            list(result["prep_us"]),
+            ["setup", "wait_3d", "wait_high_res", "wide_map", "hud", "remaining"],
+        )
+        self.assertEqual(result["prep_us"]["setup"], {"p50": 100, "p95": 190, "p99": 200})
+        self.assertEqual(result["prep_us"]["wait_3d"], {"p50": 250, "p95": 250, "p99": 250})
+        self.assertEqual(result["prep_us"]["wait_high_res"], {"p50": None, "p95": None, "p99": None})
+        self.assertEqual(result["prep_us"]["wide_map"], {"p50": 100, "p95": 400, "p99": 400})
+        self.assertEqual(result["prep_us"]["hud"], {"p50": 75, "p95": 75, "p99": 75})
+        self.assertEqual(result["prep_us"]["remaining"], {"p50": 300, "p95": 600, "p99": 600})
+        self.assertEqual(result["unknown_prep_events"], 3)
+
+    def test_prep_time_window_and_missing(self):
+        empty = summarize(io.StringIO(TRACE))
+        self.assertEqual(
+            empty["prep_us"],
+            {
+                phase: {"p50": None, "p95": None, "p99": None}
+                for phase in ("setup", "wait_3d", "wait_high_res", "wide_map", "hud", "remaining")
+            },
+        )
+        self.assertEqual(empty["unknown_prep_events"], 0)
+
+        trace = """time_us,event,a,b,c
+100,prep,0,10,0
+200,prep,2,200,0
+250,prep,2,50,0
+300,prep,5,300,0
+350,prep,9,900,0
+400,prep,5,500,0
+450,prep,-2,800,0
+500,end,7,0,0
+"""
+        full = summarize(io.StringIO(trace))
+        self.assertEqual(full["prep_us"]["setup"], {"p50": 10, "p95": 10, "p99": 10})
+        self.assertEqual(full["prep_us"]["wait_high_res"], {"p50": 50, "p95": 200, "p99": 200})
+        self.assertEqual(full["prep_us"]["remaining"], {"p50": 300, "p95": 500, "p99": 500})
+        self.assertEqual(full["unknown_prep_events"], 2)
+
+        window = summarize(io.StringIO(trace), 200, 400)
+        self.assertEqual(window["prep_us"]["setup"], {"p50": None, "p95": None, "p99": None})
+        self.assertEqual(window["prep_us"]["wait_3d"], {"p50": None, "p95": None, "p99": None})
+        self.assertEqual(window["prep_us"]["wait_high_res"], {"p50": 50, "p95": 200, "p99": 200})
+        self.assertEqual(window["prep_us"]["wide_map"], {"p50": None, "p95": None, "p99": None})
+        self.assertEqual(window["prep_us"]["hud"], {"p50": None, "p95": None, "p99": None})
+        self.assertEqual(window["prep_us"]["remaining"], {"p50": 300, "p95": 300, "p99": 300})
+        self.assertEqual(window["unknown_prep_events"], 1)
+
+        known_only = summarize(io.StringIO(trace), 100, 350)
+        self.assertEqual(known_only["prep_us"]["setup"], {"p50": 10, "p95": 10, "p99": 10})
+        self.assertEqual(known_only["prep_us"]["remaining"], {"p50": 300, "p95": 300, "p99": 300})
+        self.assertEqual(known_only["unknown_prep_events"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,6 +7,8 @@ import math
 from collections import defaultdict
 from pathlib import Path
 
+PREP_PHASES = ("setup", "wait_3d", "wait_high_res", "wide_map", "hud", "remaining")
+
 
 def percentiles(values):
     ordered = sorted(values)
@@ -57,6 +59,13 @@ def summarize(stream, start=0, stop=None):
     draws = events["draw_queue"]
     gaps = sorted(row for row in draws if row[3])
     layouts = sorted(events["layout"])
+    prep_by_phase = [[] for _ in PREP_PHASES]
+    unknown_prep_events = 0
+    for _, phase, duration, _ in events["prep"]:
+        if 0 <= phase < len(PREP_PHASES):
+            prep_by_phase[phase].append(duration)
+        else:
+            unknown_prep_events += 1
     return {
         "game_pass": pacing(times("pass")),
         "main_sdl": pacing(times("main", "extra")),
@@ -97,6 +106,11 @@ def summarize(stream, start=0, stop=None):
                 ("late", "late", 1),
             )
         },
+        "prep_us": {
+            name: percentiles(values)
+            for name, values in zip(PREP_PHASES, prep_by_phase)
+        },
+        "unknown_prep_events": unknown_prep_events,
     }
 
 
