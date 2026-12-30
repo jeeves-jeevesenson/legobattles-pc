@@ -46,12 +46,30 @@ def apply(tree: Path) -> None:
 """,
     )
     source.replace(
-        '                     bool throttle, uint32_t pace_floor, bool& queue_error) {\n',
-        '                     bool throttle, uint32_t pace_floor, bool& queue_error, int& fade) {\n',
+        'uint32_t drain_audio(SDL_AudioDeviceID device, AudioQueue& queue,\n'
+        '                     bool throttle, uint32_t pace_floor, bool& queue_error) {\n'
+        '    if (!device) return 0;\n'
+        '    std::array<int16_t, 2048> samples{};\n',
+        'void discard_spu_output();\n'
+        '#include "lb_turbo.inc"\n'
+        '\n'
+        'uint32_t drain_audio(SDL_AudioDeviceID device, AudioQueue& queue,\n'
+        '                     bool throttle, uint32_t pace_floor, bool& queue_error, int& fade) {\n'
+        '    if (!device) return 0;\n'
+        '    std::array<int16_t, kAudioRecoveryMaxScratchFrames * 2u> samples{};\n',
     )
     source.replace(
-        '        const uint32_t frames = nds_spu_read_output(samples.data(), 1024);\n',
-        '        uint32_t frames = nds_spu_read_output(samples.data(), 1024);\n',
+        '        const uint32_t frames = nds_spu_read_output(samples.data(), 1024);\n'
+        '        if (!frames) break;\n',
+        '        uint32_t frames = nds_spu_read_output(samples.data(), 1024);\n'
+        '        if (!frames) break;\n'
+        '        if (throttle && !fade && lb_audio_recovery_enabled()) {\n'
+        '            const uint32_t queued_now = audio_queue_count(device, queue);\n'
+        '            if (queued_now < kAudioRecoveryThresholdFrames)\n'
+        '                frames = lb_audio_recover_block(\n'
+        '                    samples.data(), frames, kAudioRecoveryMaxScratchFrames,\n'
+        '                    queued_now);\n'
+        '        }\n',
     )
     source.replace(
         '            if (kAudioCapacityFrames - queue.count >= frames) {\n',
@@ -67,16 +85,6 @@ def apply(tree: Path) -> None:
                 fade = 0;
             }
             if (kAudioCapacityFrames - queue.count >= frames) {
-""",
-    )
-    source.replace(
-        r"""
-uint64_t environment_u64(const char* name) {
-""",
-        r"""
-#include "lb_turbo.inc"
-
-uint64_t environment_u64(const char* name) {
 """,
     )
     source.replace(
