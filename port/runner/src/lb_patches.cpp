@@ -16989,8 +16989,67 @@ static int drive_entity_screen(const char* kind, int n, int* sx, int* sy, uint32
 extern "C" void lb_touch_set_extended(int x);     /* below */
 extern "C" void lb_touch_set_extended_y(int y);
 extern "C" void lb_touch_clear_extended(void);
+// Test aid: LB_STEP_LOG=<path> writes where every unit is after each game step, to
+// compare two runs of the same orders. Little endian records:
+//   'M' u32 step, u8 w, u8 h, then per cell the terrain class, bit 7 a building,
+//       bit 6 outside a mission's rectangle (every 150 steps, all of them change)
+//   'S' u32 step, u16 n, then n times u16 slot, u8 owner, u8 category, u8 cell x,
+//       u8 cell y, u16 health, i32 x, i32 y (1/4096 pixel)
+static void step_log(void) {
+    static std::FILE* const out = [] {
+        const char* path = std::getenv("LB_STEP_LOG");
+        return path ? std::fopen(path, "wb") : nullptr;
+    }();
+    if (!out) return;
+    static uint32_t last = 0, ground_at = 0;
+    const uint32_t step = lb_routes::sim_tick();
+    if (!step || step == last) return;
+    std::vector<uint8_t> rec;
+    const auto put = [&](uint32_t v, int bytes) {
+        for (int i = 0; i < bytes; ++i) rec.push_back((uint8_t)(v >> (8 * i)));
+    };
+    lb_routes::Ground g;
+    if (!g.load()) return;
+    if (step < last || !ground_at || step - ground_at >= 150u) {
+        ground_at = step;
+        put('M', 1); put(step, 4); put((uint32_t)g.w, 1); put((uint32_t)g.h, 1);
+        for (int y = 0; y < g.h; ++y)
+            for (int x = 0; x < g.w; ++x) {
+                uint32_t c = bus_read_u8(g.terrain + (uint32_t)(y * g.w + x)) & 0x3Fu;
+                if (x < g.limit.x0 || y < g.limit.y0 || x > g.limit.x1 || y > g.limit.y1) c |= 0x40u;
+                g.occupants(x, y, 1u, [&](uint32_t e) {
+                    const int cat = e ? lb_routes::unit_category(e) : -1;
+                    if (cat >= 7 && cat <= 0x13) c |= 0x80u;
+                });
+                put(c, 1);
+            }
+    }
+    last = step;
+    const uint32_t pool = bus_read_u32(kEntityPoolPtr);
+    const uint32_t array = guest_ptr(pool) ? bus_read_u32(pool + 8u) : 0u;
+    const int32_t count = guest_ptr(pool) ? (int32_t)bus_read_u32(pool + 0xCu) : 0;
+    put('S', 1); put(step, 4);
+    const size_t n_at = rec.size();
+    put(0, 2);
+    uint32_t n = 0;
+    for (int32_t i = 0; guest_ptr(array) && i < count && i < 4096; ++i) {
+        const uint32_t e = bus_read_u32(array + (uint32_t)i * 4u);
+        if (!guest_ptr(e) || !bus_read_u8(e + 0x227u)) continue;
+        const int cat = lb_routes::unit_category(e);
+        if (cat < 0 || cat > 6) continue;
+        ++n;
+        put((uint32_t)i, 2); put(bus_read_u8(e + 0xE4u), 1); put((uint32_t)cat, 1);
+        put(bus_read_u8(e + 0x128u), 1); put(bus_read_u8(e + 0x129u), 1); put(bus_read_u16(e + 0x1A0u), 2);
+        put(bus_read_u32(e + 0xECu), 4); put(bus_read_u32(e + 0xF0u), 4);
+    }
+    rec[n_at] = (uint8_t)n;
+    rec[n_at + 1] = (uint8_t)(n >> 8);
+    std::fwrite(rec.data(), 1, rec.size(), out);
+    if (step % 30u == 0u) std::fflush(out);
+}
 extern "C" void lb_test_drive(void) {
     if (lb_find_way_live()) lb_routes::watch();
+    step_log();
     static const char* file = std::getenv("LB_TEST_DRIVE_FILE");
     if (!file) return;
     static std::vector<std::string> queue;
