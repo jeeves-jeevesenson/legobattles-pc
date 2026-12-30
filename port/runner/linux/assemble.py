@@ -30,6 +30,7 @@ SOURCES = (
     "lb_display.inc",
     "lb_frame_trace.h",
     "lb_hires_front.inc",
+    "lb_hud_anchor.h",
     "lb_demo.cpp",
     "lb_hires_soft.inc",
     "lb_hud.cpp",

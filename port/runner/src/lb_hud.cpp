@@ -60,6 +60,7 @@ extern "C" int lb_setting_hud_anchor(void);
 extern "C" int lb_field_display(void);            /* src/lb_widemap.cpp, docs/449 */
 extern "C" int lb_drawer_animating(void);          /* src/lb_patches.cpp, BR-0030 */
 extern "C" float lb_setting_hud_scale(void);
+#include "lb_hud_anchor.h"
 extern "C" int lb_setting_enhanced(void);
 /* docs/375: the world-only and HUD-only rows behind a 3D row; see
    apply_hooks.py stanza 0zzzzzz. */
@@ -1995,17 +1996,15 @@ static void lb_hud_scan_boxes(int output_width, int output_height, int band,
         }
     }
 
-    // BR-0109: A SCALED BOX STAYS IN THE WINDOW. Under hud_scale a box grows
-    // from the edge it is anchored to: up from its bottom, and right from its
-    // left unless it moves right (dx > 0). A box that keeps its place (dx 0:
-    // a window no wider than the band) therefore grew rightward, and at 2-3x
-    // the blue brick in the bottom-right corner ran off the window. The same
-    // for a top box growing up past row 0. Shift the move so the enlarged box
-    // fits; the draw, the row tests and the click unmapping all read dx/dy,
-    // so they stay in step. The bounds are the VISIBLE region (vis x visr,
-    // centred on the surface), which is what the window shows -- at 640x480
-    // the surface runs past it and a box kept inside the surface still left
-    // the window.
+    // BR-0109: SCALE EACH HUD BOX FROM ITS NEAREST CORNER AND KEEP IT IN THE
+    // WINDOW. Under hud_scale the draw grows up from a box's bottom and right
+    // from its left (or left from its right when dx > 0). Scaling the offset
+    // from the nearest top/bottom and left/right edges keeps stacked controls
+    // apart, and clamping keeps the enlarged box on screen; the draw, the row
+    // tests and the click unmapping all read dx/dy, so they stay in step. The
+    // bounds are the VISIBLE region (vis x visr, centred on the surface), which
+    // is what the window shows -- at 640x480 the surface runs past it and a box
+    // kept inside the surface still left the window.
     {
         const float sc = lb_setting_hud_scale();
         const int lim_x0 = (output_width - vis) / 2, lim_x1 = lim_x0 + vis;
@@ -2014,21 +2013,11 @@ static void lb_hud_scan_boxes(int output_width, int output_height, int band,
             for (int i = 0; i < g_count; ++i) {
                 HudBox& b = g_boxes[i];
                 if (b.dx1 != b.dx) continue;   // a stretch keeps its anchors
-                const int bw = b.sx1 - b.sx0, bh = b.y1 - b.y0;
-                const int dw = (int)(bw * sc), dh = (int)(bh * sc);
-                if (dw <= 0 || dh <= 0) continue;
-                if (b.dx > 0) {                // right-anchored: grows left
-                    const int x0 = b.sx1 + b.dx - dw;
-                    if (x0 < lim_x0) b.dx += lim_x0 - x0;
-                } else {                       // left-anchored: grows right
-                    const int x1 = b.sx0 + b.dx + dw;
-                    if (x1 > lim_x1) b.dx -= x1 - lim_x1;
-                    if (b.sx0 + b.dx < lim_x0) b.dx = lim_x0 - b.sx0;
-                }
-                b.dx1 = b.dx;
-                const int y0 = b.y1 + b.dy - dh;
-                if (y0 < lim_y0) b.dy += lim_y0 - y0;
-                if (b.y1 + b.dy > lim_y1) b.dy = lim_y1 - b.y1;
+                const HudShift s = hud_corner_shift(
+                    b.sx0, b.sx1, b.y0, b.y1, b.dx, b.dy, sc,
+                    lim_x0, lim_x1, lim_y0, lim_y1);
+                b.dx = b.dx1 = s.dx;
+                b.dy = s.dy;
             }
         }
     }

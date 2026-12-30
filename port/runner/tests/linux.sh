@@ -34,6 +34,12 @@ flags=(-std=c++20 -O1 -Wall -Wextra -I"$runner/src")
 "$tmp/steps"
 "$CXX" "${flags[@]}" "$tests/test_held.cpp" -o "$tmp/held"
 "$tmp/held"
+"$CXX" "${flags[@]}" "$tests/test_hud_anchor.cpp" -o "$tmp/hud_anchor"
+"$tmp/hud_anchor"
+if "$tmp/hud_anchor" earlier >/dev/null 2>&1; then
+    echo "test_hud_anchor does not notice the earlier rule" >&2
+    exit 1
+fi
 
 read -ra sdl <<< "$(pkg-config --cflags --libs sdl2)"
 "$CXX" "${flags[@]}" "$tests/check-cinema.cpp" "${sdl[@]}" -o "$tmp/cinema"
