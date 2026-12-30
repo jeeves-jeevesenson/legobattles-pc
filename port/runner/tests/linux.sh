@@ -22,6 +22,7 @@ python3 "$tests/test_menu_limit.py"
 python3 "$tests/test_trace_summary.py"
 python3 "$tests/test_compositor.py" "$release"
 python3 "$tests/test_stop_flag.py" "$release"
+python3 "$tests/test_dispatch.py" "$release"
 
 read -ra soundtouch <<< "$(pkg-config --cflags --libs soundtouch)"
 read -ra headers <<< "$(pkg-config --cflags sdl2 soundtouch)"
@@ -105,7 +106,7 @@ check_units() {
         if [[ -n $out ]]; then printf '%s\n' "$out"; fi
     done
 }
-check_units src/{lb_patches,main,gpu2d,lb_visuals,lb_demo}.cpp vendor/melonds/GPU3D_Soft.cpp &
+check_units src/{lb_patches,main,gpu2d,lb_visuals,lb_demo,runtime_arm}.cpp vendor/melonds/GPU3D_Soft.cpp &
 first=$!
 check_units src/{lb_overlay,frontend,lb_widemap,debug_server,tier3,lb_hud}.cpp &
 second=$!

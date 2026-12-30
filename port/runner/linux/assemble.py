@@ -13,6 +13,7 @@ import audio
 import compositor
 import coverage
 import decode
+import dispatch
 import display
 import presentation
 import runtime
@@ -75,6 +76,7 @@ def assemble(tree: Path) -> None:
     runtime.apply(tree)
     timing.apply(tree)
     stopflag.apply(tree)
+    dispatch.apply(tree)
 
     from anchors import Source
     front = Source(runner / "src/frontend.cpp")
