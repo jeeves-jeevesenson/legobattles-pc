@@ -13,6 +13,30 @@ static DesktopLayout desktop_layout = DesktopLayout::Window;
 static int main_monitor = 0, other_monitor = -1;
 static bool display_dirty = true, display_write = false;
 static bool dual_active = false;
+static bool display_buffered = false, display_ready = false, display_first = true;
+static unsigned long long display_since = 0;
+constexpr unsigned long long kDisplayWaitMs = 800;
+
+static bool display_must_wait() {
+    if (display_first || !display_buffered || display_ready) return false;
+    const unsigned long long now = SDL_GetTicks64();
+    if (!display_since) display_since = now ? now : 1;
+    return now < display_since || (now - display_since) < kDisplayWaitMs;
+}
+
+extern "C" int lb_display_change_waits(void) {
+    static const bool off = [] {
+        const char* v = std::getenv("LB_DISPLAY_PREFILL");
+        return v != nullptr && std::strcmp(v, "0") == 0;
+    }();
+    if (off) return 0;
+    display_buffered = true;
+    return (display_dirty && !display_first && !display_ready) ? 1 : 0;
+}
+
+extern "C" void lb_display_change_ready(void) {
+    display_ready = true;
+}
 
 static void top_own_destroy();
 
@@ -94,7 +118,11 @@ static int select_other(int primary) {
 
 static void request_layout(DesktopLayout which, bool swap = false) {
     if (!swap && !display_dirty && desktop_layout == which) return;
-    if (swap && other_monitor >= 0) main_monitor = other_monitor;
+    if (swap && other_monitor >= 0) {
+        int keep = main_monitor;
+        main_monitor = other_monitor;
+        other_monitor = keep;
+    }
     desktop_layout = which;
     display_dirty = display_write = true;
 }
@@ -133,8 +161,12 @@ static void display_tick(SDL_Window* window) {
     // A missing second display or DS Vanilla temporarily uses single fullscreen.
     if (enhanced != g_set.enhanced && desktop_layout == DesktopLayout::Dual) display_dirty = true;
     enhanced = g_set.enhanced;
+    if (display_dirty && display_must_wait()) return;
     if (!display_dirty) return;
     display_dirty = false;
+    display_first = false;
+    display_ready = false;
+    display_since = 0;
     companion_cache.invalidate();
     const int displays = SDL_GetNumVideoDisplays();
     if (main_monitor < 0 || main_monitor >= displays) main_monitor = 0;

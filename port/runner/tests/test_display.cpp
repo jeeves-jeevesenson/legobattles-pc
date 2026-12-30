@@ -17,6 +17,7 @@ constexpr unsigned SDL_WINDOW_MAXIMIZED = 2, SDL_WINDOW_MINIMIZED = 4;
 constexpr int SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS = 0;
 static int monitors = 2, enters = 0, leaves = 0, destroys = 0, moves = 0;
 static bool mirror = false, fail_mode = false, fail_exit = false;
+static unsigned long long ticks_ms = 0;
 static struct { bool enhanced = true; } g_set;
 
 SDL_Window* SDL_GL_GetCurrentWindow() { return nullptr; }
@@ -43,6 +44,7 @@ int SDL_SetWindowFullscreen(SDL_Window* w, unsigned flags) {
     w->flags = flags;
     return 0;
 }
+unsigned long long SDL_GetTicks64() { return ticks_ms; }
 const char* SDL_GetError() { return "simulated failure"; }
 std::string settings_path(const char* leaf) { return leaf; }
 namespace ImGui {
@@ -211,8 +213,131 @@ static void test_wheel_zoom_direction() {
     assert(wheel_zoom_direction(-1, inf, false) == -1);
 }
 
+static void test_change_waits_for_sound() {
+    monitors = 2;
+    mirror = false;
+    fail_mode = false;
+    fail_exit = false;
+    g_set.enhanced = true;
+    ticks_ms = 1000;
+
+    SDL_Window w;
+    desktop_layout = DesktopLayout::Window;
+    main_monitor = 0;
+    other_monitor = 1;
+    dual_active = false;
+    display_dirty = false;
+    display_write = false;
+    display_buffered = false;
+    display_ready = false;
+    display_first = false;
+    display_since = 0;
+
+    // Before the frontend asks, a change is applied at once.
+    int before_enters = enters, before_leaves = leaves, before_moves = moves, before_destroys = destroys;
+    request_layout(DesktopLayout::Full);
+    display_tick(&w);
+    assert(enters == before_enters + 1 && leaves == before_leaves && moves == before_moves + 1);
+    assert(w.flags == SDL_WINDOW_FULLSCREEN_DESKTOP && !display_dirty);
+
+    // The very first layout is applied at once even if the frontend asked before.
+    SDL_Window first_win;
+    desktop_layout = DesktopLayout::Full;
+    main_monitor = 0;
+    other_monitor = -1;
+    dual_active = false;
+    display_dirty = true;
+    display_write = false;
+    display_buffered = false;
+    display_ready = false;
+    display_first = true;
+    display_since = 0;
+    before_enters = enters;
+    before_leaves = leaves;
+    before_moves = moves;
+    before_destroys = destroys;
+    assert(lb_display_change_waits() == 0);
+    assert(display_buffered);
+    display_tick(&first_win);
+    assert(enters == before_enters + 1 && leaves == before_leaves && moves == before_moves + 1 && destroys == before_destroys + 1);
+    assert(first_win.flags == SDL_WINDOW_FULLSCREEN_DESKTOP && !display_dirty && !display_first);
+    assert(lb_display_change_waits() == 0);
+
+    // After lb_display_change_waits() was called, a change waits until lb_display_change_ready().
+    before_enters = enters;
+    before_leaves = leaves;
+    before_moves = moves;
+    before_destroys = destroys;
+    ticks_ms = 2000;
+    request_layout(DesktopLayout::Window);
+    assert(lb_display_change_waits() == 1);
+    display_tick(&first_win);
+    assert(enters == before_enters && leaves == before_leaves && moves == before_moves && destroys == before_destroys);
+    assert(first_win.flags == SDL_WINDOW_FULLSCREEN_DESKTOP && display_dirty);
+    assert(lb_display_change_waits() == 1);
+
+    lb_display_change_ready();
+    assert(lb_display_change_waits() == 0);
+    display_tick(&first_win);
+    assert(enters == before_enters && leaves == before_leaves + 1 && moves == before_moves && destroys == before_destroys);
+    assert(first_win.flags == 0 && !display_dirty);
+    assert(lb_display_change_waits() == 0);
+
+    // After a change the next one waits again, until 800 ms have passed (check at 799 and 800).
+    before_enters = enters;
+    before_leaves = leaves;
+    before_moves = moves;
+    before_destroys = destroys;
+    ticks_ms = 5000;
+    request_layout(DesktopLayout::Dual);
+    assert(lb_display_change_waits() == 1);
+    display_tick(&first_win);
+    assert(enters == before_enters && leaves == before_leaves && moves == before_moves && destroys == before_destroys);
+    assert(first_win.flags == 0 && !dual_active && display_dirty);
+
+    ticks_ms = 5799;
+    display_tick(&first_win);
+    assert(enters == before_enters && leaves == before_leaves && moves == before_moves && destroys == before_destroys);
+    assert(first_win.flags == 0 && !dual_active && display_dirty);
+    assert(lb_display_change_waits() == 1);
+
+    ticks_ms = 5800;
+    display_tick(&first_win);
+    assert(enters == before_enters + 1 && leaves == before_leaves && moves == before_moves + 1 && destroys == before_destroys + 1);
+    assert(first_win.flags == SDL_WINDOW_FULLSCREEN_DESKTOP && dual_active && first_win.monitor == 0 && !display_dirty);
+    assert(lb_display_change_waits() == 0);
+
+    // Two swaps requested before the change end on the original monitor.
+    before_enters = enters;
+    before_leaves = leaves;
+    before_moves = moves;
+    before_destroys = destroys;
+    ticks_ms = 7000;
+    request_layout(DesktopLayout::Dual, true);
+    assert(main_monitor == 1 && other_monitor == 0);
+    assert(lb_display_change_waits() == 1);
+    display_tick(&first_win);
+    assert(enters == before_enters && leaves == before_leaves && moves == before_moves && destroys == before_destroys);
+    assert(first_win.monitor == 0 && display_dirty);
+
+    request_layout(DesktopLayout::Dual, true);
+    assert(main_monitor == 0 && other_monitor == 1);
+    assert(lb_display_change_waits() == 1);
+    lb_display_change_ready();
+    display_tick(&first_win);
+    assert(first_win.monitor == 0 && main_monitor == 0 && other_monitor == 1 && dual_active && !display_dirty);
+    assert(enters == before_enters && leaves == before_leaves && moves == before_moves && destroys == before_destroys + 1);
+    assert(lb_display_change_waits() == 0);
+
+    display_buffered = false;
+    display_ready = false;
+    display_first = false;
+    display_since = 0;
+}
+
 int main() {
     unsetenv("LB_LAYOUT");
+    unsetenv("LB_DISPLAY_PREFILL");
     SDL_Window main;
     display_tick(&main);
     desktop_controls();
@@ -401,5 +526,6 @@ int main() {
     assert(desktop_layout == DesktopLayout::Window && !dual_active);
     assert(main_monitor == 0 && other_monitor == 1);
     check_cfg(DesktopLayout::Window, 0);
+    test_change_waits_for_sound();
     std::puts("Display transitions, swaps, fallback and mode failure passed.");
 }

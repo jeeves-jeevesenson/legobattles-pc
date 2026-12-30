@@ -27,6 +27,8 @@ def apply(tree: Path) -> None:
 #include <SoundTouch.h>
 #include "lb_smooth.inc"
 static SmoothMeter lb_smooth;
+extern "C" int lb_display_change_waits(void);
+extern "C" void lb_display_change_ready(void);
 """,
     )
     source.replace(
@@ -151,5 +153,24 @@ static SmoothMeter lb_smooth;
                 if (lb_smooth.line(lb_line, sizeof(lb_line), kAudioFrequency, frequency) > 0) std::fputs(lb_line, stderr);
             }
 """,
+    )
+    source.replace(
+        'constexpr uint32_t kAudioCapacityFrames = 65536;\n',
+        'constexpr uint32_t kAudioCapacityFrames = 65536;\n'
+        '// A display change holds up the loop. This much sound is ready before (275 ms).\n'
+        'constexpr uint32_t kDisplayChangeFrames = 9000;\n',
+    )
+    source.replace(
+        '            audio_pace_floor = lb_floor;\n'
+        '        uint32_t queued = audio_queue_count(audio, audio_queue);\n',
+        '            audio_pace_floor = lb_floor;\n'
+        '        uint32_t queued = audio_queue_count(audio, audio_queue);\n'
+        '        if (lb_display_change_waits()) {\n'
+        '            // Run ahead until enough sound is waiting, then let the display change.\n'
+        '            if (audio && audio_started && !turbo_active && queued < kDisplayChangeFrames)\n'
+        '                audio_pace_floor = kDisplayChangeFrames;\n'
+        '            else\n'
+        '                lb_display_change_ready();\n'
+        '        }\n',
     )
     source.write()
