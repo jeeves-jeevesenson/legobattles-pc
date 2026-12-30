@@ -48,6 +48,45 @@ unmodified pre-hooked source tree through the [Linux build overrides](../../buil
 The default launch leaves the interactive diagnostics listener off.
 Set `LB_LOCAL_DIAGNOSTIC=1` only when using the local development tools.
 
+## Split builds for repeat testing
+
+After a complete local v0.4.32 desktop build, you can move runner compilation
+to a trusted x86-64-v2 Linux machine. Use a compatible C++ ABI and library
+versions on both hosts. Install Ninja and optionally ccache on the builder.
+Keep the cartridge, generated code, bank library, registry object, saves and
+installation on the original machine. Rebuild those local objects if the
+release, toolchain, bank generator or bank inputs change.
+
+Export just the desktop source from a committed revision. Pass the full
+revision ID to the builder alongside the tar file.
+
+```sh
+rev=$(git rev-parse HEAD)
+git archive "$rev" port/runner/{linux,src,tests} port/build-linux.sh LICENSE > desktop.tar
+```
+
+In a fresh directory on the builder, use the same pinned unpacked release
+and ImGui sources as the local build. Set `rev` to the exported commit ID.
+
+```sh
+tar xf desktop.tar
+port/runner/tests/linux.sh "$release" "$imgui"
+python3 port/runner/linux/build_archive.py "$release" "$imgui" out "$rev" --jobs 2
+```
+
+Return only `out/artifacts` over an authenticated connection. From the
+original checkout, verify the expected revision and link to a new directory.
+The linker checks the complete manifest before creating any output.
+Checksums detect transfer errors. Only link trusted builds.
+
+```sh
+test "$(cat "$artifacts/REVISION")" = "$rev" &&
+  port/runner/linux/link_archive.sh "$artifacts" port/runner/build "$candidate"
+```
+
+Use the candidate as the input to the [isolated run procedure](#isolated-campaign-runs).
+The split build never installs the executable.
+
 ## Controls
 
 Use **Enhanced** view for the desktop layouts. Open **F1 → Settings → Display**
