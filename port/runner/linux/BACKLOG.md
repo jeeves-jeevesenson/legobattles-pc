@@ -19,8 +19,8 @@ A passing test never means confirmed.
 | --- | --- | --- | --- |
 | LB-11 | Units walk into a dead end beside an open lane | "ai goes a bad path first before trying a new path" (30 Dec) | in work |
 | LB-12 | Group targets in trees and walls | "in some cases is in trees and walls" (30 Dec) | in work |
-| LB-13 | One stuck unit blocks the line behind it | "they still do get stuck in a line if one guy gets stuck at all" (30 Dec) | open |
-| LB-15 | Slow and choppy with many units on screen | "it can get choppy and laggy with audio bugging out" (30 Dec), "its really choppy" (23 Dec) | in work. Causes measured: overhead per translated instruction, and the pacing gives time away |
+| LB-13 | One stuck unit blocks the line behind it | "they still do get stuck in a line if one guy gets stuck at all" (30 Dec) | in work |
+| LB-15 | Slow and choppy with many units on screen | "it can get choppy and laggy with audio bugging out" (30 Dec), "its really choppy" (23 Dec) | in work. 362908b: with 50 fighters 28.7 instead of 26.8 steps a second, with 100 21.6 instead of 18.4 and a quarter of the sound gaps. 100 is still too slow, next is the interpreter |
 | LB-16 | Slow cutscenes with broken sound | "like the cutscenes" (30 Dec) | softened, installed cf8cf19. Cause measured: the film decoder has no translation. In work |
 | LB-09 | Moving pictures at the screen's 165 Hz | "was it not 165 fps before?" (28 Dec) | committed d58a65f, was limited to 150 |
 | LB-14 | Zooming with the wheel changes the size of the controls | "scrolling changes the ui size" (30 Dec) | open, needs a choice of size by the owner |
@@ -32,7 +32,7 @@ A passing test never means confirmed.
 | LB-21 | Health bars come off moving units | none | committed 2a2a707 |
 | LB-22 | Fine wheels zoom unevenly or not at all | none | committed f9a8a05 |
 | LB-23 | A failed change out of fullscreen leaves a broken window | none | committed dcec789 |
-| LB-06 | Pictures are drawn that nobody sees | "what is all my cpu being used on" (23 Dec) | second screen installed cf8cf19, battle picture committed 3fbe216 |
+| LB-06 | Pictures are drawn that nobody sees | "what is all my cpu being used on" (23 Dec) | second screen installed cf8cf19, battle picture 362908b (3fbe216 had no effect in the game) |
 | LB-05 | Find what the slowest moments cost | "huge performance increase" (30 Dec) | in work, first figures 30 Dec |
 | LB-02 | Counters for late steps, late pictures and sound gaps | none | committed 99dee45, earlier parts installed cf8cf19 |
 | LB-07 | Bring back model detail after a slow moment | none | open |
