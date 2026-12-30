@@ -172,6 +172,26 @@ segments, waiting, sidestepping and A* recovery. The [faster search rule](../src
 raises the shared planner budget. The trigger for the first search is a
 separate question. Group destinations can add congestion to either case.
 
+- [ ] **LB-12 · Formation targets beside walls and trees.** Compare a clear
+  click, a click beside a wall and a narrow gap. Run the four combinations of
+  Smarter Unit Movement and Faster Pathfinding. For each mover compare the
+  proposed cell, the destination after stock correction and the final resting
+  cell. Check unit footprints, region, known terrain and building occupancy.
+  Track duplicate destinations and unnecessary detours.
+
+  The [synthetic group test](../tests/test_group_orders.cpp) scores the
+  actual hook's output against a separate obstacle mask. In a uniform region,
+  three of seven targets intersected the three marked cells. Giving those
+  cells another region ID excluded all three. The test ends before the stock
+  game's destination correction. It cannot establish that a unit got stuck.
+
+- [ ] **LB-13 · Queue behind a stalled leader.** Block the lead unit in a
+  single-width passage, then repeat with a bypass. Time each follower's
+  first movement, detour, resumption after clearing the obstruction and
+  arrival. Distinguish unavoidable queuing, failure to use an open bypass
+  and failure to resume. Check both AI and human orders. Keep path costs,
+  visibility and game timing consistent across paired runs.
+
 ## Later
 
 Revisit bridge congestion, formations, strategic AI, original challenge maps,

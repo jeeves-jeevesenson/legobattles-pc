@@ -28,6 +28,12 @@ flags=(-std=c++20 -O1 -Wall -Wextra -I"$runner/src")
 "$CXX" "${flags[@]}" "$tests/test_motion.cpp" -o "$tmp/motion"
 "$tmp/motion"
 
+# Exercise the actual group-order factory against a synthetic guest map.
+sed -n '/^constexpr uint32_t kMoveFactory = /,/^void smart_move_factory_override(/{ /^void smart_move_factory_override(/!p; }' \
+    "$runner/src/lb_patches.cpp" > "$tmp/group_hook.inc"
+"$CXX" "${flags[@]}" -I"$tmp" "$tests/test_group_orders.cpp" -o "$tmp/group-orders"
+"$tmp/group-orders" 2> "$tmp/orders.log" || { cat "$tmp/orders.log" >&2; exit 1; }
+
 # Compile the actual hooked translation units without linking generated banks.
 cp -R "$release" "$tmp/tree"
 python3 "$runner/linux/assemble.py" "$tmp/tree"
