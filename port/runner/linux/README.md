@@ -5,6 +5,9 @@ panel, pitch-preserving fast-forward and motion smoothing to the Linux port.
 It targets the **v0.4.32 release runner**. The standard build and the Windows
 release workflow do not enable these hooks.
 
+See the [desktop backlog](BACKLOG.md) for proposed stability work,
+performance targets and the benchmark procedure.
+
 ## Build and play
 
 Use your own supported European cartridge dump. Keep it outside your
