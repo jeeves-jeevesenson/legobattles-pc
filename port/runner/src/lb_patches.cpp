@@ -3834,7 +3834,7 @@ extern "C" int lb_picture_hold_frame(const uint32_t* top, const uint32_t* bot, u
 // that frame a learned delay later, so the pictures land evenly.
 extern "C" int lb_pace_field_frame(void) {
     if (!g_hold_engaged || !g_hold_have) return 0;
-    return lb_held_parity(bus_read_u32(kVBlankCounter), g_hold_start_vb, picture_hold_mode()) ? 0 : 1;
+    return g_held.will_hold(lb_held_parity(bus_read_u32(kVBlankCounter), g_hold_start_vb, picture_hold_mode())) ? 0 : 1;
 }
 extern "C" int lb_picture_hold_ahead(void) {
     static const bool allowed = [] {

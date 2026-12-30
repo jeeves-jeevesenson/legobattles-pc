@@ -13,24 +13,22 @@ struct HeldPicture {
     bool last_held = false;
     bool show_next = false;
 
+    // Asked when the picture's lines begin. The game counts the refresh only
+    // after the picture has been shown, so the counter is still the same then.
     bool ahead(bool engaged, bool allowed, uint32_t vblank_now, uint32_t pass_start, int mode) {
         skip = engaged && allowed && mode != 0 && !last_held && !show_next &&
-               lb_held_parity(vblank_now + 1u, pass_start, mode);
+               lb_held_parity(vblank_now, pass_start, mode);
         return skip;
     }
 
+    // What settle() is going to answer for this picture.
+    bool will_hold(bool hold) const { return skip || (hold && !show_next); }
+
     bool settle(bool hold) {
-        if (skip) {
-            skip = false;
-            show_next = !hold;
-            last_held = true;
-            return true;
-        }
-        if (show_next) {
-            show_next = false;
-            hold = false;
-        }
-        last_held = hold;
-        return hold;
+        const bool held = will_hold(hold);
+        show_next = skip && !hold;
+        skip = false;
+        last_held = held;
+        return held;
     }
 };

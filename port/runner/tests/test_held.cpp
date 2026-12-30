@@ -14,31 +14,26 @@ void check(bool cond, const char* msg) {
     }
 }
 
-void test_steady(int mode, uint32_t first_vb, int frames, bool update_before) {
+// The order in the running game (LB-06, log of 60a9d2d on the reference laptop):
+// the picture's lines begin, the picture is shown, and only then the game counts
+// the refresh. The game loop names its next start either before the lines begin
+// (little to do) or while they run (a big battle, `late`).
+void test_steady(int mode, uint32_t first_vb, int frames, bool late) {
     HeldPicture hp{};
-    uint32_t vblank = first_vb - 1u;
-    uint32_t pass_start = update_before ? first_vb : (first_vb - 2u);
-    uint32_t next_pass = update_before ? (first_vb + 2u) : first_vb;
+    uint32_t vblank = first_vb;
+    uint32_t pass_start = first_vb;
     int skips = 0;
     int holds = 0;
     bool prev_held = false;
 
     for (int i = 0; i < frames; ++i) {
+        if (!late && vblank == pass_start + 1u) pass_start += 2u;
         const bool skipped = hp.ahead(true, true, vblank, pass_start, mode);
-        ++vblank;
-        if (update_before) {
-            if (vblank == next_pass - 1u) {
-                pass_start = next_pass;
-                next_pass += 2u;
-            }
-        } else {
-            if (vblank == next_pass) {
-                pass_start = next_pass;
-                next_pass += 2u;
-            }
-        }
+        if (late && vblank == pass_start + 1u) pass_start += 2u;
         const bool rule_hold = lb_held_parity(vblank, pass_start, mode);
+        const bool paced_as_held = hp.will_hold(rule_hold);
         const bool actual_hold = hp.settle(rule_hold);
+        check(paced_as_held == actual_hold, "the pacing knows which picture is really shown");
 
         check(actual_hold == rule_hold, "steady: settled hold matches old rule");
         if (skipped) check(rule_hold, "steady: every skipped picture is held by old rule");
@@ -48,13 +43,14 @@ void test_steady(int mode, uint32_t first_vb, int frames, bool update_before) {
         if (skipped) ++skips;
         if (actual_hold) ++holds;
         prev_held = actual_hold;
+        ++vblank;
     }
 
     check(skips == frames / 2, "steady: exactly every second picture is skipped");
     check(holds == frames / 2, "steady: exactly half of pictures are held");
 }
 
-void test_three_vblank_pass(int mode, uint32_t first_vb, bool update_before, bool expect_override) {
+void test_three_vblank_pass(int mode, uint32_t first_vb, bool late, bool expect_override) {
     const uint32_t passes[] = {
         first_vb,       first_vb + 2u,  first_vb + 4u,  first_vb + 7u,
         first_vb + 9u,  first_vb + 11u, first_vb + 13u, first_vb + 15u,
@@ -63,9 +59,12 @@ void test_three_vblank_pass(int mode, uint32_t first_vb, bool update_before, boo
     constexpr int kFrames = 14;
 
     HeldPicture hp{};
-    uint32_t vblank = first_vb - 1u;
-    uint32_t pass_start = update_before ? passes[0] : (first_vb - 2u);
-    int next_idx = update_before ? 1 : 0;
+    uint32_t vblank = first_vb;
+    uint32_t pass_start = passes[0];
+    int next_idx = 1;
+    const auto next_start = [&] {
+        if (next_idx < kNumPasses && vblank == passes[next_idx] - 1u) pass_start = passes[next_idx++];
+    };
 
     bool prev_held = false;
     bool prev_rule_hold = false;
@@ -79,19 +78,13 @@ void test_three_vblank_pass(int mode, uint32_t first_vb, bool update_before, boo
     bool shown_at[kFrames] = {};
 
     for (int i = 0; i < kFrames; ++i) {
+        if (!late) next_start();
         const bool skipped = hp.ahead(true, true, vblank, pass_start, mode);
-        ++vblank;
-        if (update_before) {
-            if (next_idx < kNumPasses && vblank == passes[next_idx] - 1u) {
-                pass_start = passes[next_idx++];
-            }
-        } else {
-            if (next_idx < kNumPasses && vblank == passes[next_idx]) {
-                pass_start = passes[next_idx++];
-            }
-        }
+        if (late) next_start();
         const bool rule_hold = lb_held_parity(vblank, pass_start, mode);
+        const bool paced_as_held = hp.will_hold(rule_hold);
         const bool actual_hold = hp.settle(rule_hold);
+        check(paced_as_held == actual_hold, "the pacing knows which picture is really shown");
         shown_at[i] = !actual_hold;
 
         if (skipped) check(actual_hold, "3vb: skipped picture must settle as held");
@@ -121,6 +114,7 @@ void test_three_vblank_pass(int mode, uint32_t first_vb, bool update_before, boo
         prev_skipped_override = skipped && !rule_hold;
         prev_held = actual_hold;
         prev_rule_hold = rule_hold;
+        ++vblank;
     }
 
     check(pending_late == 0, "3vb: late picture was never uploaded");
@@ -131,15 +125,28 @@ void test_three_vblank_pass(int mode, uint32_t first_vb, bool update_before, boo
         check(override_count == 1 && late_events == 1, "3vb: expected late skip override");
     }
 
-    if (first_vb == 100u && mode == 2 && update_before) {
+    if (first_vb == 100u && mode == 2 && late) {
         // Passes at 104 and 107: 105 shown, 106 skipped/held, 107 drawn and uploaded, 108 shown.
         check(shown_at[5] && !shown_at[6] && shown_at[7] && shown_at[8],
               "3vb mode 2: 107 uploads after 106 skip overrode show");
     }
-    if (first_vb == 100u && mode == 1 && !update_before) {
-        // Passes at 104 and 107: 106 shown, 107 skipped/held, 108 drawn and uploaded, 109 shown.
-        check(shown_at[6] && !shown_at[7] && shown_at[8] && shown_at[9],
-              "3vb mode 1: 108 uploads after 107 skip overrode show");
+}
+
+// Counter, start of the game loop's pass and the old rule's answer, as logged in a battle.
+void test_logged_order() {
+    const struct {
+        uint32_t vblank, pass_start;
+        bool hold;
+    } logged[] = {
+        {2326u, 2326u, false}, {2327u, 2328u, true}, {2328u, 2328u, false}, {2329u, 2330u, true},
+        {2330u, 2330u, false}, {2331u, 2332u, true}, {2332u, 2332u, false}, {2333u, 2334u, true},
+    };
+    HeldPicture hp{};
+    for (const auto& f : logged) {
+        const bool skipped = hp.ahead(true, true, f.vblank, f.pass_start, 1);
+        check(lb_held_parity(f.vblank, f.pass_start, 1) == f.hold, "logged: the rule gives the logged answer");
+        check(skipped == f.hold, "logged: a held picture is not drawn, a shown one is");
+        check(hp.settle(f.hold) == f.hold, "logged: what is shown stays the same");
     }
 }
 
@@ -164,7 +171,7 @@ void test_guards_and_range() {
         for (int mode = 1; mode <= 2; ++mode) {
             check(!lb_held_parity(vb_next, 100u, mode), "outside -3..4 parity is false");
             HeldPicture hp{};
-            check(!hp.ahead(true, true, vb_next - 1u, 100u, mode), "outside -3..4 never skips");
+            check(!hp.ahead(true, true, vb_next, 100u, mode), "outside -3..4 never skips");
         }
     }
 
@@ -174,19 +181,19 @@ void test_guards_and_range() {
     check(lb_held_parity(104u, 100u, 2), "d=4 mode 2 holds");
     {
         HeldPicture hp1{};
-        check(hp1.ahead(true, true, 96u, 100u, 1), "d=-3 mode 1 skips");
+        check(hp1.ahead(true, true, 97u, 100u, 1), "d=-3 mode 1 skips");
         HeldPicture hp2{};
-        check(hp2.ahead(true, true, 103u, 100u, 2), "d=4 mode 2 skips");
+        check(hp2.ahead(true, true, 104u, 100u, 2), "d=4 mode 2 skips");
     }
 
     // settle() returns true for a skipped picture even if the rule says no,
     // and forces the next drawn picture to upload.
     {
         HeldPicture hp{};
-        check(hp.ahead(true, true, 100u, 100u, 1), "setup skip for settle(false)");
+        check(hp.ahead(true, true, 101u, 100u, 1), "setup skip for settle(false)");
         check(hp.settle(false), "settle(false) returns true for skipped picture");
         check(!hp.skip && hp.last_held, "settle clears skip and records last_held");
-        check(!hp.ahead(true, true, 101u, 102u, 1), "next frame after skip is drawn");
+        check(!hp.ahead(true, true, 102u, 103u, 1), "next frame after skip is drawn");
         check(!hp.settle(true), "next drawn picture uploads after skip overrode show");
         check(!hp.last_held, "uploaded picture clears last_held");
     }
@@ -194,9 +201,9 @@ void test_guards_and_range() {
     // A skip that agreed with the rule does not suppress a natural rule hold next frame.
     {
         HeldPicture hp{};
-        check(hp.ahead(true, true, 100u, 100u, 1), "setup skip for settle(true)");
+        check(hp.ahead(true, true, 101u, 100u, 1), "setup skip for settle(true)");
         check(hp.settle(true), "settle(true) returns true for skipped picture");
-        check(!hp.ahead(true, true, 101u, 102u, 1), "next frame after hold is drawn");
+        check(!hp.ahead(true, true, 102u, 103u, 1), "next frame after hold is drawn");
         check(hp.settle(true), "agreed skip does not override a subsequent rule hold");
     }
 }
@@ -211,14 +218,14 @@ int main() {
         test_steady(mode, 0xFFFFFFFCu, 12, false);
     }
 
-    test_three_vblank_pass(2, 100u, true, true);
-    test_three_vblank_pass(1, 100u, false, true);
+    test_three_vblank_pass(1, 100u, false, false);
     test_three_vblank_pass(1, 100u, true, false);
     test_three_vblank_pass(2, 100u, false, false);
-
+    test_three_vblank_pass(2, 100u, true, true);
+    test_three_vblank_pass(1, 0xFFFFFFFAu, true, false);
     test_three_vblank_pass(2, 0xFFFFFFFAu, true, true);
-    test_three_vblank_pass(1, 0xFFFFFFFAu, false, true);
 
+    test_logged_order();
     test_guards_and_range();
 
     return g_failures ? 1 : 0;
