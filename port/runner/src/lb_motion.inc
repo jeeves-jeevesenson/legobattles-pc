@@ -242,4 +242,40 @@ struct MotionLayers {
         return err;
     }
 };
+struct DisplayCadence {
+    int rate = 0, steps = 2, gap = 1, phase = 0;
+    void screen(int hz) {
+        if (hz == rate)
+            return;
+        rate = hz;
+        int r = hz;
+        if (r >= 59) {
+            const int snap = ((r + 15) / 30) * 30;
+            if (r - snap >= -1 && r - snap <= 1)
+                r = snap;
+        }
+        while (r > 180)
+            r = (r + 1) / 2;
+        if (r < 60) {
+            steps = 2;
+            gap = 1;
+        } else {
+            int g = r, b = 30;
+            while (b) {
+                const int t = g % b;
+                g = b;
+                b = t;
+            }
+            steps = r / g;
+            gap = 30 / g;
+        }
+        phase = 0;
+    }
+    int first() {
+        const int start = phase + 1;
+        const int count = (steps - phase - 1) / gap + 1;
+        phase = phase + count * gap - steps;
+        return start;
+    }
+};
 static MotionLayers motion;

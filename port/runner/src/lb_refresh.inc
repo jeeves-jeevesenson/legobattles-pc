@@ -13,7 +13,8 @@ struct PanDisplay {
     SDL_Texture* scaled = nullptr;
     SDL_Rect dst{};
     int width = 0, height = 0, k = 0, dx = 0, dy = 0, ww = 0, wh = 0;
-    int display = -2, hz = 0, stage = 0, steps = 0;
+    int display = -2, hz = 0, stage = 0, steps = 0, gap = 1, begin = 1;
+    DisplayCadence cadence;
     unsigned calls = 0;
     uint64_t next = 0, clock = 0, period = 0, video_check = 0;
     bool valid = false, allow = false, held = false, ready = false, restore = false;
@@ -77,6 +78,7 @@ struct PanDisplay {
             if (d != display || rate != hz) {
                 display = d;
                 hz = rate;
+                cadence.screen(hz);
                 cancel();
                 if (log)
                     std::fprintf(stderr, "[pan-mode] display=%d hz=%d renderer=%s\n", d, hz,
@@ -199,10 +201,23 @@ struct PanDisplay {
         valid = true;
         held = false;
         moving_count = motion.items.size();
-        steps = mv_fast() ? std::clamp((hz + 1) / 30, 2, 5) : 2;
-        // Avoid presenting identical positions on slow starts and stops.
-        steps = std::min(
-            steps, std::max(2, std::max(motion.travel, std::max(std::abs(dx), std::abs(dy))) * k));
+        const int limit =
+            std::max(2, std::max(motion.travel, std::max(std::abs(dx), std::abs(dy))) * k);
+        if (mv_fast()) {
+            begin = cadence.first();
+            steps = cadence.steps;
+            gap = cadence.gap;
+            // Avoid presenting identical positions on slow starts and stops.
+            if (limit * gap < steps) {
+                steps = limit;
+                gap = 1;
+                begin = 1;
+            }
+        } else {
+            steps = 2;
+            gap = 1;
+            begin = 1;
+        }
 
         return true;
     }
@@ -235,7 +250,7 @@ struct PanDisplay {
         if (held && ready) {
             // A missed deadline may cancel the last sample. In that case
             // upload the actual field through the normal fallback.
-            if (!next && stage < steps) {
+            if (!next && stage + gap <= steps) {
                 cancel();
                 return false;
             }
@@ -245,7 +260,7 @@ struct PanDisplay {
             cancel();
             return false;
         }
-        stage = 1;
+        stage = begin;
         ready = draw(stage);
         if (!ready)
             cancel();
@@ -263,10 +278,11 @@ struct PanDisplay {
             std::fprintf(stderr, "[pan] %llu %d/%d %d,%d %s\n",
                          (unsigned long long)(t * 1000000.0 / SDL_GetPerformanceFrequency()), stage,
                          steps, dx, dy, extra ? "extra" : "base");
-        if (stage < steps) {
+        if (stage + gap <= steps) {
             if (!extra)
                 clock = t;
-            next = clock + period * 2 * stage / steps - SDL_GetPerformanceFrequency() / 3500;
+            next = clock + period * 2 * (stage + gap - 1) / steps -
+                   SDL_GetPerformanceFrequency() / 3500;
         } else
             next = 0;
     }
@@ -282,8 +298,9 @@ struct PanDisplay {
             return;
         }
         // Skip missed slots instead of queuing a burst after a long tick.
-        while (stage + 1 < steps && t > clock + period * (2 * stage + 1) / steps)
-            ++stage;
+        while (stage + 2 * gap <= steps &&
+               t > clock + period * (2 * (stage + gap - 1) + gap) / steps)
+            stage += gap;
         int w = 0, h = 0;
         if (SDL_GetRendererOutputSize(ren, &w, &h) != 0 || w != ww || h != wh ||
             SDL_GetRenderTarget(ren) || (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED)) {
@@ -292,7 +309,7 @@ struct PanDisplay {
         }
         SDL_SetRenderDrawColor(ren, 20, 20, 20, 255);
         SDL_RenderClear(ren);
-        if (!draw(++stage) || !lb_redraw_overlay(ren, w, h)) {
+        if (!draw(stage += gap) || !lb_redraw_overlay(ren, w, h)) {
             cancel();
             return;
         }

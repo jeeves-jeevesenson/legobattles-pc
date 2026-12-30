@@ -101,7 +101,7 @@ def apply(tree: Path) -> None:
     refresh.replace(skip, skip + "\n        const int previous_stage = stage;")
     resize = "        int w = 0, h = 0;\n        if (SDL_GetRendererOutputSize(ren, &w, &h)"
     refresh.replace(resize, """        if (stage != previous_stage)
-            lb_trace::frames.record("skipped", stage - previous_stage);
+            lb_trace::frames.record("skipped", (stage - previous_stage) / gap);
 """ + resize)
     budget = "        if (!period)\n            cancel();"
     refresh.replace(budget, """        if (!period && lb_trace::frames.enabled())

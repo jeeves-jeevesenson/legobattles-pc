@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cassert>
 #include <cstring>
+#include <numeric>
 struct SDL_Renderer {};
 struct SDL_Texture {};
 struct SDL_Rect {
@@ -204,6 +205,58 @@ int main() {
                 assert(bt[j] <= 3);
         }
     }
+    const struct {
+        int hz, total;
+    } rates[] = {{59, 60},   {60, 60},   {61, 60},   {120, 120}, {144, 144},
+                 {150, 150}, {165, 165}, {180, 180}, {240, 120}};
+    for (const auto& entry : rates) {
+        DisplayCadence c;
+        c.screen(entry.hz);
+        assert(c.rate == entry.hz && c.steps >= 2 && c.gap >= 1 &&
+               std::gcd(c.steps, c.gap) == 1);
+        if (entry.hz == 144)
+            assert(c.steps == 24 && c.gap == 5);
+        if (entry.hz == 165)
+            assert(c.steps == 11 && c.gap == 2);
+        if (entry.hz == 180)
+            assert(c.steps == 6 && c.gap == 1);
+        if (entry.hz == 240)
+            assert(c.steps == 4 && c.gap == 1);
+        int total = 0, prev_line = 0;
+        bool has_prev = false;
+        for (int pair = 0; pair < 30; ++pair) {
+            const int start = c.first();
+            if (entry.hz == 60 || entry.hz == 120 || entry.hz == 150)
+                assert(start == 1 && c.gap == 1 && c.steps == entry.hz / 30);
+            int count = 0;
+            for (int pos = start; pos <= c.steps; pos += c.gap) {
+                assert(pos >= 1 && pos <= c.steps);
+                const int line = pair * c.steps + pos;
+                if (has_prev)
+                    assert(line - prev_line == c.gap);
+                prev_line = line;
+                has_prev = true;
+                ++count;
+                ++total;
+            }
+            assert(count >= 1);
+            if (entry.hz == 165)
+                assert(count == (pair % 2 == 0 ? 6 : 5));
+        }
+        assert(total == entry.total);
+    }
+    DisplayCadence same;
+    same.screen(165);
+    assert(same.first() == 1 && same.phase == 1);
+    same.screen(165);
+    assert(same.phase == 1);
+    assert(same.first() == 2 && same.phase == 0);
+    same.screen(144);
+    assert(same.steps == 24 && same.gap == 5 && same.phase == 0);
+    assert(same.first() == 1 && same.phase == 1);
+    same.screen(144);
+    assert(same.phase == 1);
+    assert(same.first() == 2 && same.phase == 2);
     puts("20,000 pose trials passed.");
     puts("Motion, interpolation endpoints, shape, bar, fog, HUD, overlaps, ID reuse, jumps, and "
          "toggle passed.");
