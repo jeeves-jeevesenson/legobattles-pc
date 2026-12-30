@@ -3,7 +3,22 @@
 Newest first. Written for the player; the numbers after each point lead to the
 list in BACKLOG.md.
 
-## Night of 30 December 2026, "Smoother battles" (bff3653)
+## Morning of 30 December 2026, "The open way"
+
+- **Units take the open way at once.** They no longer walk to the end of a
+  closed lane before they turn round. They look at the whole way ahead, not
+  only at the next few steps. (LB-11)
+- **Groups get places they can stand on.** Click beside trees, a wall or water
+  and each unit gets a free place near the click, not one inside the trees.
+  Where there is no room for all, some still end up further off, as before.
+  (LB-12)
+- **The computer's units do the same,** so some missions can be a little harder.
+- **Not changed yet:** when somebody stands still in a narrow passage, the
+  others wait or walk round him as in the original game. (LB-13)
+- One setting brings the original movement back: Balance > Spells, "Units Find
+  Their Way". It works in games against the computer, not online.
+
+## Night of 30 December 2026, "Smoother battles" (7b00d57)
 
 - **Big battles run better.** With 50 units fighting, the game now runs at
   almost full speed. With 100 it is still too slow, but less so. The processor

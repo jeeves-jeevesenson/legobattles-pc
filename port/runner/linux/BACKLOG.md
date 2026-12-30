@@ -17,28 +17,28 @@ A passing test never means confirmed.
 
 | No. | What | Owner's words, date | State |
 | --- | --- | --- | --- |
-| LB-11 | Units walk into a dead end beside an open lane | "ai goes a bad path first before trying a new path" (30 Dec) | in work |
-| LB-12 | Group targets in trees and walls | "in some cases is in trees and walls" (30 Dec) | in work |
-| LB-13 | One stuck unit blocks the line behind it | "they still do get stuck in a line if one guy gets stuck at all" (30 Dec) | in work |
+| LB-11 | Units walk into a dead end beside an open lane | "ai goes a bad path first before trying a new path" (30 Dec) | committed with "Units Find Their Way". On The Pond units of a group walk 0.97 times the straight way instead of 1.22, and 71 of 72 arrive instead of 33 of 36 (two runs after, one before) |
+| LB-12 | Group targets in trees and walls | "in some cases is in trees and walls" (30 Dec) | committed with "Units Find Their Way". Where a tight place has no room for all, the earlier block of places still applies |
+| LB-13 | One stuck unit blocks the line behind it | "they still do get stuck in a line if one guy gets stuck at all" (30 Dec) | open. A rule for it was tried on 30 Dec and taken out before the release: in some lanes units went to and fro for good. In the missions all 8 got past somebody in the way at 3 of 3 places, before 6, 8, 8 and 5 of 8 |
 | LB-27 | A unit sometimes stops short of its target | "characters getting stuck" (30 Dec) | open. The original's planner gives a route up; about as often with the original movement as with the new one |
 | LB-15 | Slow and choppy with many units on screen | "it can get choppy and laggy with audio bugging out" (30 Dec), "its really choppy" (23 Dec) | in work. 362908b: with 50 fighters 28.7 instead of 26.8 steps a second, with 100 21.6 instead of 18.4. bff3653: a larger sound reserve, 24 gaps instead of 77 with 100 fighters (one run each), none with 50. 100 is still too slow, next is the interpreter |
 | LB-16 | Slow cutscenes with broken sound | "like the cutscenes" (30 Dec) | softened, installed cf8cf19. Cause measured: the film decoder has no translation. In work |
-| LB-09 | Moving pictures at the screen's 165 Hz | "was it not 165 fps before?" (28 Dec) | committed d58a65f, was limited to 150 |
+| LB-09 | Moving pictures at the screen's 165 Hz | "was it not 165 fps before?" (28 Dec) | installed 7b00d57, committed d58a65f, was limited to 150 |
 | LB-14 | Zooming with the wheel changes the size of the controls | "scrolling changes the ui size" (30 Dec) | open, needs a choice of size by the owner |
 | LB-03 | Sound gaps when the display layout changes | none | in work. bff3653 keeps the sound fed while the display changes; to be counted in the running game |
 | LB-17 | Clicking into fog shows parts of it for a moment | "clicking in the fog of war reveals parts of it for a moment" (27 Dec) | called fixed before the move (27 to 29 Dec), to be checked again |
 | LB-18 | Controls appear at their old DS position in the middle | "so weirdly in the middle" (27 Dec) | called fixed before the move (27 to 29 Dec), to be checked again |
 | LB-19 | Small story maps limit the view | "some levels confine the map size and that sucks" (27 Dec) | F8 exists since before the move, edges to be checked |
 | LB-20 | Check mark half missing while building | screenshot (27 Dec) | called fixed before the move, to be checked at several zooms |
-| LB-21 | Health bars come off moving units | none | committed 2a2a707 |
-| LB-22 | Fine wheels zoom unevenly or not at all | none | committed f9a8a05 |
-| LB-23 | A failed change out of fullscreen leaves a broken window | none | committed dcec789 |
+| LB-21 | Health bars come off moving units | none | installed 7b00d57, committed 2a2a707 |
+| LB-22 | Fine wheels zoom unevenly or not at all | none | installed 7b00d57, committed f9a8a05 |
+| LB-23 | A failed change out of fullscreen leaves a broken window | none | installed 7b00d57, committed dcec789 |
 | LB-06 | Pictures are drawn that nobody sees | "what is all my cpu being used on" (23 Dec) | second screen installed cf8cf19, battle picture 362908b (3fbe216 had no effect in the game) |
 | LB-05 | Find what the slowest moments cost | "huge performance increase" (30 Dec) | in work, first figures 30 Dec |
 | LB-02 | Counters for late steps, late pictures and sound gaps | none | committed 99dee45, earlier parts installed cf8cf19 |
 | LB-07 | Bring back model detail after a slow moment | none | open |
 | LB-08 | Draw from the scene instead of from finished pictures | none | open, large |
-| LB-01 | Rebuild the installed game from the sources | none | installed cf8cf19 by the updater, way back exists |
+| LB-01 | Rebuild the installed game from the sources | none | installed 7b00d57 by the updater, way back exists |
 | LB-10 | Release check of one hour | "100% the game" (27 Dec) | open |
 | LB-24 | One source: laptop fork, snapshot and private patch together | none | open, after the night's fixes |
 | LB-26 | One list, clean commits, releases with a name | "a solid routine and workflow [...] so its own work is easily trackable and it makes professional commits" (30 Dec) | in work |
