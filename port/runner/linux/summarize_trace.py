@@ -9,6 +9,7 @@ from collections import defaultdict
 from pathlib import Path
 
 PREP_PHASES = ("setup", "wait_3d", "wait_high_res", "wide_map", "hud", "remaining")
+LAYOUT_AUDIO_WINDOW_US = 250_000
 
 
 def percentiles(values):
@@ -42,6 +43,35 @@ def press_to_main(press_times, main_times):
         else:
             unpaired += 1
     return percentiles(latencies), unpaired
+
+
+def layout_audio(layout_times, draws, window_us=LAYOUT_AUDIO_WINDOW_US):
+    if not layout_times or not draws:
+        return None
+    ordered_layouts = sorted(layout_times)
+    in_samples = 0
+    in_underruns = 0
+    out_samples = 0
+    out_underruns = 0
+    for draw_end, _, _, underruns in draws:
+        index = bisect.bisect_right(ordered_layouts, draw_end) - 1
+        if index >= 0 and draw_end - ordered_layouts[index] < window_us:
+            in_samples += 1
+            in_underruns += underruns
+        else:
+            out_samples += 1
+            out_underruns += underruns
+    return {
+        "window_us": window_us,
+        "within_window": {
+            "draw_samples": in_samples,
+            "draw_underruns": in_underruns,
+        },
+        "outside_window": {
+            "draw_samples": out_samples,
+            "draw_underruns": out_underruns,
+        },
+    }
 
 
 def summarize(stream, start=0, stop=None):
@@ -102,6 +132,7 @@ def summarize(stream, start=0, stop=None):
             {"end_us": t, "duration_us": x, "mode": y, "dual_active": bool(z)}
             for t, x, y, z in layouts[:10]
         ],
+        "layout_audio": layout_audio(times("layout"), draws),
         "motion_suspensions": {
             name: sum(bool(row[col]) for row in events["suspended"])
             for col, name in enumerate(("low_queue", "cooldown", "unpaired"), 1)

@@ -270,6 +270,162 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(at_stop_start["press_to_main_us"], {"p50": 0, "p95": 0, "p99": 0})
         self.assertEqual(at_stop_start["unpaired_presses"], 0)
 
+    def test_layout_audio_boundaries_and_overlaps(self):
+        trace = """time_us,event,a,b,c
+999999,draw_queue,512,512,2
+1000000,layout,5000,2,1
+1000000,draw_queue,512,256,1
+1100000,layout,4000,2,1
+1100000,layout,3000,2,1
+1150000,draw_queue,512,0,3
+1250000,draw_queue,512,512,0
+1349999,draw_queue,512,0,4
+1350000,draw_queue,512,0,5
+1999999,draw_queue,512,512,0
+2000000,layout,6000,1,0
+2249999,draw_queue,512,512,0
+2250000,draw_queue,512,0,1
+3000000,end,13,0,0
+"""
+        result = summarize(io.StringIO(trace))
+        self.assertEqual(
+            result["layout_audio"],
+            {
+                "window_us": 250_000,
+                "within_window": {"draw_samples": 5, "draw_underruns": 8},
+                "outside_window": {"draw_samples": 4, "draw_underruns": 8},
+            },
+        )
+        self.assertEqual(result["draw_samples"], 9)
+        self.assertEqual(result["draw_underruns"], 16)
+        self.assertEqual(result["layout_applications"], 4)
+
+    def test_layout_audio_unordered_rows(self):
+        trace = """time_us,event,a,b,c
+1350000,draw_queue,512,0,5
+2000000,layout,6000,1,0
+1150000,draw_queue,512,0,3
+1000000,draw_queue,512,256,1
+1100000,layout,4000,2,1
+999999,draw_queue,512,512,2
+2250000,draw_queue,512,0,1
+1000000,layout,5000,2,1
+1349999,draw_queue,512,0,4
+2249999,draw_queue,512,512,0
+1250000,draw_queue,512,512,0
+1999999,draw_queue,512,512,0
+1100000,layout,3000,2,1
+3000000,end,13,0,0
+"""
+        result = summarize(io.StringIO(trace))
+        self.assertEqual(
+            result["layout_audio"],
+            {
+                "window_us": 250_000,
+                "within_window": {"draw_samples": 5, "draw_underruns": 8},
+                "outside_window": {"draw_samples": 4, "draw_underruns": 8},
+            },
+        )
+
+        rows = ["time_us,event,a,b,c"]
+        for i in range(200):
+            slot = (i * 37) % 200
+            base = slot * 1_000_000
+            rows.append(f"{base + 500_000},draw_queue,512,0,2")
+            rows.append(f"{base + 100_000},draw_queue,512,0,1")
+            rows.append(f"{base},layout,5000,2,1")
+        rows.append(f"300000000,end,{len(rows) - 1},0,0")
+        bulk = summarize(io.StringIO("\n".join(rows) + "\n"))
+        self.assertEqual(
+            bulk["layout_audio"],
+            {
+                "window_us": 250_000,
+                "within_window": {"draw_samples": 200, "draw_underruns": 200},
+                "outside_window": {"draw_samples": 200, "draw_underruns": 400},
+            },
+        )
+
+    def test_layout_audio_missing_data(self):
+        self.assertIsNone(summarize(io.StringIO(TRACE))["layout_audio"])
+
+        layout_only = """time_us,event,a,b,c
+1000,pass,0,0,0
+2000,layout,5000,2,1
+3000,end,2,0,0
+"""
+        layout_only_result = summarize(io.StringIO(layout_only))
+        self.assertEqual(layout_only_result["layout_applications"], 1)
+        self.assertEqual(layout_only_result["draw_samples"], 0)
+        self.assertIsNone(layout_only_result["layout_audio"])
+
+        draw_only = """time_us,event,a,b,c
+1000,pass,0,0,0
+2000,draw_queue,512,0,2
+3000,end,2,0,0
+"""
+        draw_only_result = summarize(io.StringIO(draw_only))
+        self.assertEqual(draw_only_result["layout_applications"], 0)
+        self.assertEqual(draw_only_result["draw_samples"], 1)
+        self.assertEqual(draw_only_result["draw_underruns"], 2)
+        self.assertIsNone(draw_only_result["layout_audio"])
+
+        zero_underruns = """time_us,event,a,b,c
+1000,layout,5000,2,1
+2000,draw_queue,512,512,0
+300000,draw_queue,512,512,0
+400000,end,3,0,0
+"""
+        zero_result = summarize(io.StringIO(zero_underruns))
+        self.assertEqual(
+            zero_result["layout_audio"],
+            {
+                "window_us": 250_000,
+                "within_window": {"draw_samples": 1, "draw_underruns": 0},
+                "outside_window": {"draw_samples": 1, "draw_underruns": 0},
+            },
+        )
+
+    def test_layout_audio_scene_limits(self):
+        trace = """time_us,event,a,b,c
+100000,layout,5000,2,1
+150000,draw_queue,512,0,1
+200000,draw_queue,512,0,2
+500000,layout,5000,1,0
+600000,draw_queue,512,0,3
+700000,draw_queue,512,0,4
+800000,layout,5000,2,1
+900000,end,7,0,0
+"""
+        scene = summarize(io.StringIO(trace), 200_000, 700_000)
+        self.assertEqual(
+            scene["layout_audio"],
+            {
+                "window_us": 250_000,
+                "within_window": {"draw_samples": 1, "draw_underruns": 3},
+                "outside_window": {"draw_samples": 1, "draw_underruns": 2},
+            },
+        )
+
+        no_layout_in_scene = summarize(io.StringIO(trace), 200_000, 500_000)
+        self.assertEqual(no_layout_in_scene["layout_applications"], 0)
+        self.assertEqual(no_layout_in_scene["draw_samples"], 1)
+        self.assertIsNone(no_layout_in_scene["layout_audio"])
+
+        no_draw_in_scene = summarize(io.StringIO(trace), 500_000, 600_000)
+        self.assertEqual(no_draw_in_scene["layout_applications"], 1)
+        self.assertEqual(no_draw_in_scene["draw_samples"], 0)
+        self.assertIsNone(no_draw_in_scene["layout_audio"])
+
+        all_in_window = summarize(io.StringIO(trace), 100_000, 700_001)
+        self.assertEqual(
+            all_in_window["layout_audio"],
+            {
+                "window_us": 250_000,
+                "within_window": {"draw_samples": 4, "draw_underruns": 10},
+                "outside_window": {"draw_samples": 0, "draw_underruns": 0},
+            },
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

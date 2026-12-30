@@ -122,3 +122,17 @@ normal `main` submission at or after them in the window are counted in
 press and the next normal main SDL submission and cannot prove visual or
 scanout latency, whether gameplay consumed the input, or whether anything
 changed on screen.
+
+The summary reports `layout_audio` within the selected scene when both
+`layout` and `draw_queue` events are present in that scene, or `null` when
+either is absent. It records `window_us` (`250000`) and partitions
+`draw_queue` sample counts (`draw_samples`) and software underrun totals
+(sum of column `c`, `draw_underruns`) into `within_window` and
+`outside_window` based on whether each draw's end timestamp falls in
+`[layout_end, layout_end + 250000)` for any `layout` event in the same
+selected scene. Overlapping layout windows count each `draw_queue` sample
+and its underruns once. This grouping shows temporal association only and
+does not establish causation; `layout` events include reapplications of the
+same mode, missing observations are unknown, and software draw-queue counts
+cannot establish physical audio quality or rule out device or PipeWire
+dropouts.
