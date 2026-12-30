@@ -43,6 +43,27 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(result["draw_underruns"], 1)
         self.assertIsNone(summarize(io.StringIO(TRACE))["draw_underruns"])
 
+    def test_empty_entry_is_distinct_from_drain(self):
+        template = """time_us,event,a,b,c
+10,audio,0,0,0
+20000,layout,12000,2,1
+21000,draw_queue,{},0,1
+22000,split,45000,0,0
+23000,suspended,1,1,0
+24000,end,5,0,0
+"""
+        empty, drained = [summarize(io.StringIO(template.format(n))) for n in (0, 1024)]
+        self.assertEqual(empty["draw_underruns"], drained["draw_underruns"])
+        self.assertEqual(empty["draw_gaps_on_empty_entry"], 1)
+        self.assertEqual(drained["draw_gaps_on_empty_entry"], 0)
+        self.assertEqual(drained["first_draw_gaps"][0]["before_frames"], 1024)
+        self.assertTrue(drained["first_layouts"][0]["dual_active"])
+        self.assertEqual(drained["audio_sample_span_us"], [10, 10])
+        self.assertIsNone(drained["audio_underrun_delta"])
+        self.assertEqual(drained["duration_us"]["split_swap"]["p99"], 45000)
+        self.assertEqual(drained["motion_suspensions"]["cooldown"], 1)
+        self.assertIsNone(drained["queue_frames"]["p50"])
+
     def test_window(self):
         result = summarize(io.StringIO(TRACE), 5002, 15002)
         self.assertEqual(result["main_sdl"]["events"], 2)

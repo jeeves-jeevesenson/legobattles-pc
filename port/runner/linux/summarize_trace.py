@@ -53,7 +53,10 @@ def summarize(stream, start=0, stop=None):
     def times(*names):
         return [row[0] for name in names for row in events[name]]
 
-    audio = events["audio"]
+    audio = sorted(events["audio"], key=lambda row: row[0])
+    draws = events["draw_queue"]
+    gaps = sorted(row for row in draws if row[3])
+    layouts = sorted(events["layout"])
     return {
         "game_pass": pacing(times("pass")),
         "main_sdl": pacing(times("main", "extra")),
@@ -62,9 +65,23 @@ def summarize(stream, start=0, stop=None):
         "alternate_split_submissions": len(events["split"]),
         "missed_motion_steps": sum(row[1] for row in events["skipped"]),
         "audio_underrun_delta": audio[-1][2] - audio[0][2] if len(audio) > 1 else None,
-        "draw_underruns": (sum(row[3] for row in events["draw_queue"])
-                           if events["draw_queue"] else None),
-        "layout_changes": len(events["layout"]),
+        "audio_sample_span_us": [audio[0][0], audio[-1][0]] if audio else None,
+        "draw_underruns": sum(row[3] for row in gaps) if draws else None,
+        "draw_samples": len(draws),
+        "draw_gaps_on_empty_entry": sum(row[3] for row in gaps if not row[1]) if draws else None,
+        "first_draw_gaps": [
+            {"end_us": t, "before_frames": x, "after_frames": y, "underruns": z}
+            for t, x, y, z in gaps[:10]
+        ],
+        "layout_applications": len(layouts),
+        "first_layouts": [
+            {"end_us": t, "duration_us": x, "mode": y, "dual_active": bool(z)}
+            for t, x, y, z in layouts[:10]
+        ],
+        "motion_suspensions": {
+            name: sum(bool(row[col]) for row in events["suspended"])
+            for col, name in enumerate(("low_queue", "cooldown", "unpaired"), 1)
+        },
         "queue_frames": percentiles(row[1] for row in audio if row[3]),
         "model_scales": sorted({row[3] for row in events["render"]}),
         "field_magnification_x": sorted({round(w / gw, 4) for _, w, gw, _ in events["field_x"]}),
@@ -75,7 +92,8 @@ def summarize(stream, start=0, stop=None):
                 ("host_emu", "host", 1), ("host_composite", "host", 2),
                 ("layout", "layout", 1), ("rows", "rows", 1), ("upload", "render", 1), ("draw", "render", 2),
                 ("main_swap", "main", 1), ("extra_swap", "extra", 1),
-                ("companion_swap", "companion", 1), ("late", "late", 1),
+                ("companion_swap", "companion", 1), ("split_swap", "split", 1),
+                ("late", "late", 1),
             )
         },
     }

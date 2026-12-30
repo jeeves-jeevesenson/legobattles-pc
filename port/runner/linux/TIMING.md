@@ -75,3 +75,12 @@ queue depth and underruns under the same device lock. Tracing samples once
 after drain with a device and twice more around a draw with active audio.
 Measure the overhead separately. Draw intervals are assigned to the time
 they end. Avoid cutting a scene window through the middle of a transition.
+
+The summary includes the first ten layout applications and first ten draw
+intervals with software underruns in the selected window. An application can
+reapply the same mode. Compare timestamps and queue depths before inferring
+a cause. An empty queue at draw entry means there was already no reserve.
+The audio counter covers only `audio_sample_span_us`. Its delta and the
+draw totals can overlap and must be read separately. Device or PipeWire
+dropouts can occur even when the software queue has data. Motion suspension
+flags may overlap. Alternate split swaps have their own duration statistics.
