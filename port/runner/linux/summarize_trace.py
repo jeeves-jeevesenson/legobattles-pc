@@ -85,6 +85,7 @@ def summarize(stream, start=0, stop=None):
         "queue_frames": percentiles(row[1] for row in audio if row[3]),
         "model_scales": sorted({row[3] for row in events["render"]}),
         "field_magnification_x": sorted({round(w / gw, 4) for _, w, gw, _ in events["field_x"]}),
+        "field_magnification_y": sorted({round(h / gh, 4) for _, h, gh, _ in events["field_y"]}),
         "hud_settings": sorted({v / 1000 for _, _, _, v in events["field_x"]}),
         "duration_us": {
             label: percentiles(row[col] for row in events[name])

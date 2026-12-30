@@ -84,3 +84,20 @@ The audio counter covers only `audio_sample_span_us`. Its delta and the
 draw totals can overlap and must be read separately. Device or PipeWire
 dropouts can occur even when the software queue has data. Motion suspension
 flags may overlap. Alternate split swaps have their own duration statistics.
+
+The summary reports `field_magnification_x` from `field_x` and
+`field_magnification_y` from `field_y` as two independent, sorted sets of
+unique displayed-to-guest ratios (rounded to four decimal places) within the
+selected window, while `hud_settings` is taken from `field_x` only. Either
+list is empty (`[]`) when its events are absent from the capture or outside
+the window; missing samples are unknown and do not imply that the axes match
+or stayed constant.
+
+Because these summaries deduplicate ratios and discard timestamps, counts and
+axis pairing, entries at the same index in `field_magnification_x` and
+`field_magnification_y` need not come from the same frame. They also measure
+only displayed field scaling and the configured HUD setting, not rendered HUD
+dimensions, element positions or pointer mapping. Use them to spot unexpected
+scale changes or unequal axes within a window, then inspect raw timestamped
+`field_x`/`field_y` rows and rendered HUD geometry before diagnosing HUD
+drift.

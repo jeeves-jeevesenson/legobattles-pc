@@ -75,6 +75,39 @@ class SummaryTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 summarize(io.StringIO(changed))
 
+    def test_field_magnification_y(self):
+        trace = """time_us,event,a,b,c
+100,field_x,640,320,1000
+200,field_y,540,240,1250
+300,field_y,480,240,1250
+400,field_y,540,240,1500
+500,field_y,720,240,1500
+600,end,5,0,0
+"""
+        full = summarize(io.StringIO(trace))
+        self.assertEqual(full["field_magnification_x"], [2.0])
+        self.assertEqual(full["field_magnification_y"], [2.0, 2.25, 3.0])
+        self.assertEqual(full["hud_settings"], [1.0])
+
+        unequal = summarize(io.StringIO(trace), 100, 300)
+        self.assertEqual(unequal["field_magnification_x"], [2.0])
+        self.assertEqual(unequal["field_magnification_y"], [2.25])
+        self.assertEqual(unequal["hud_settings"], [1.0])
+
+        windowed = summarize(io.StringIO(trace), 300, 500)
+        self.assertEqual(windowed["field_magnification_x"], [])
+        self.assertEqual(windowed["field_magnification_y"], [2.0, 2.25])
+        self.assertEqual(windowed["hud_settings"], [])
+
+        x_only = summarize(io.StringIO(trace), 100, 200)
+        self.assertEqual(x_only["field_magnification_x"], [2.0])
+        self.assertEqual(x_only["field_magnification_y"], [])
+
+    def test_missing_vertical_samples(self):
+        result = summarize(io.StringIO(TRACE))
+        self.assertEqual(result["field_magnification_x"], [2, 2.5])
+        self.assertEqual(result["field_magnification_y"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
