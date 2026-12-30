@@ -396,6 +396,9 @@ struct Settings {
     // SG-0131: the A* planner's per-tick budget raised (apply_fast_path).
     // Online, the host's ('R').
     bool fast_path = false;
+    // Units stay off trees and walls and take the open way (lb_routes.inc).
+    // Offline only. On by default; off is the game with the two settings above.
+    bool find_way = true;
     // docs/469: Prevent Phantom Ties. On (default): online, every machine
     // plays the host's cheats (BR-0011). Off: each its own, as on a DS --
     // where two machines' Super Magic / Far Reaching differ, ESP and EMP
@@ -1009,6 +1012,8 @@ static std::string settings_text() {
                   g_set.own_transports ? "true" : "false"); o += buf;   // SG-0169
     std::snprintf(buf, sizeof buf, "  \"fast_path\": %s,\n",
                   g_set.fast_path ? "true" : "false"); o += buf;     // SG-0131
+    std::snprintf(buf, sizeof buf, "  \"find_way\": %s,\n",
+                  g_set.find_way ? "true" : "false"); o += buf;
     std::snprintf(buf, sizeof buf, "  \"phantom_guard\": %s,\n",
                   g_set.phantom_guard ? "true" : "false"); o += buf;   // docs/469
     std::snprintf(buf, sizeof buf, "  \"ai_hero_rebuild\": %s,\n",
@@ -1436,6 +1441,7 @@ extern "C" void lb_settings_load(void) {
     json_get_bool(s, "thunder_fix", &g_set.thunder_fix);             // SG-0127
     json_get_bool(s, "own_transports", &g_set.own_transports);       // SG-0169
     json_get_bool(s, "fast_path", &g_set.fast_path);                 // SG-0131
+    json_get_bool(s, "find_way", &g_set.find_way);
     json_get_bool(s, "phantom_guard", &g_set.phantom_guard);     // docs/469
     json_get_bool(s, "ai_hero_rebuild", &g_set.ai_hero_rebuild);
     json_get_bool(s, "ai_more_mines", &g_set.ai_more_mines);   // SG-0032
@@ -2901,6 +2907,18 @@ void tab_balance_spells() {
     if (lb_rules_host_flags2() >= 0)
         ImGui::TextDisabled("In this lobby, the host's: %s",
                             lb_any_unit_repairs_live() ? "On" : "Off");
+    ImGui::Spacing();
+
+    // Trees, walls and dead ends (lb_routes.inc).
+    ImGui::Checkbox("Units Find Their Way", &g_set.find_way);
+    help("Units take the open way at once instead of walking into a dead end\n"
+         "first, and a group gets places on open ground, not in trees, walls\n"
+         "or water. In a narrow lane they line up; where it is too tight for\n"
+         "all, they move as before. Applies to the computer's units too, and\n"
+         "includes the two settings Smarter Unit Movement and Faster\n"
+         "Pathfinding. Off: units move as before, by those two settings; with\n"
+         "all three off, as in the original game. Offline games only.");
+    badge(WIRED);
     ImGui::Spacing();
 
     // docs/497 (SG-0123): a group order's units each get their own cell.
@@ -12855,7 +12873,7 @@ extern "C" int lb_pick_pack_file(char* buf, int cap, int saving);   /* lb_filedl
 // else personal.
 const char* const kPackKeysRules[] = {
     "hotwire_mode", "hotwire_neutrals", "hotwire_transport", "emp_transports", "many_mines", "stun_cast",
-    "any_unit_repairs", "unique_heroes", "smart_move", "thunder_fix", "own_transports", "fast_path", "phantom_guard", "transport_release", "attack_boost_ranged",
+    "any_unit_repairs", "unique_heroes", "smart_move", "thunder_fix", "own_transports", "fast_path", "find_way", "phantom_guard", "transport_release", "attack_boost_ranged",
     "fix_hotwired_healing", "own_hero_spells", "same_builders_from", "start_position", "gold_rush_target",
     nullptr};
 const char* const kPackKeysAi[] = {
@@ -15999,6 +16017,16 @@ extern "C" int lb_setting_fast_path(void) {
         forced = v ? (std::atoi(v) ? 1 : 0) : -1;
     }
     return forced >= 0 ? forced : (play_set().fast_path ? 1 : 0);
+}
+// Units Find Their Way, this machine's choice (LB_FIND_WAY=0|1 forces it).
+extern "C" int lb_setting_find_way(void) {
+    static int forced = -2;
+    if (forced == -2) {
+        const char* v = std::getenv("LB_FIND_WAY");
+        forced = v ? (std::atoi(v) ? 1 : 0) : -1;
+    }
+    if (forced >= 0) return forced;
+    return !lb_setting_tourney_rules() && g_set.find_way ? 1 : 0;   // on by default, so not play_set()
 }
 extern "C" int lb_setting_unique_heroes(void) {
     static int forced = -2;

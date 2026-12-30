@@ -7409,7 +7409,9 @@ extern "C" int lb_rules2_live(void) {
     if (played >= 0) return played;
     const int host = lb_rules_host_flags2();
     if (host >= 0) return host;
-    return lb_rules2_local_flags();
+    // Units Find Their Way is offline only: another version of the game in the
+    // same match would move its units differently.
+    return lb_rules2_local_flags() | (lb_net_guest_state() > 0 ? 0 : lb_setting_find_way() ? LB_RULE2_FIND_WAY : 0);
 }
 extern "C" int lb_any_unit_repairs_live(void) {
     return (lb_rules2_live() & LB_RULE2_ANY_REPAIR) ? 1 : 0;
@@ -7457,7 +7459,12 @@ void own_transport_override(void) {
 }
 
 extern "C" int lb_smart_move_live(void) {   // docs/497 (SG-0123)
-    return (lb_rules2_live() & LB_RULE2_SMART_MOVE) ? 1 : 0;
+    return (lb_rules2_live() & (LB_RULE2_SMART_MOVE | LB_RULE2_FIND_WAY)) ? 1 : 0;
+}
+// Units Find Their Way (lb_routes.inc). It needs the group slots above and the
+// larger planner budget, so it switches both on whatever their own settings say.
+extern "C" int lb_find_way_live(void) {
+    return (lb_rules2_live() & LB_RULE2_FIND_WAY) ? 1 : 0;
 }
 
 // SG-0113 (docs/488): "AI Uses Targeted Spells" patches the AI's spell
@@ -8899,6 +8906,7 @@ void cell_check_override(void) {
 // recorded in replays (demo kind 30). Off, or a one-unit order: a pure tail
 // call.
 constexpr uint32_t kMoveFactory = 0x0206AE10u;       // arm, mode 0 / default
+#include "lb_routes.inc"
 constexpr uint32_t kMoveFactoryM1 = 0x0206AF60u;     // arm, mode 1
 constexpr uint32_t kMoveFactoryM2 = 0x0206AF94u;     // arm, mode 2
 constexpr uint32_t kMoveLoopRet0 = 0x02084914u;      // FUN_020848AC's bl sites
@@ -8927,6 +8935,7 @@ static void smart_slots_build() {
     g_smart_nslots = n;
 }
 extern "C" int lb_smart_move_live(void);
+extern "C" int lb_find_way_live(void);
 // Does the factory for this mode give the entity a command? (FUN_0206AE10's
 // table: movement class record +0x15 of 1..6 or 8; modes 1/2 always do.)
 static bool smart_mover(uint32_t e, bool by_class) {
@@ -8971,7 +8980,38 @@ static void smart_move_factory(uint32_t addr) {
             const int w = bus_read_u8(map + 0x14u), h = bus_read_u8(map + 0x15u);
             const uint32_t plane = bus_read_u32(map + 0x2ECu);
             const int tx = bus_read_u8(cmd + 0x30u), ty = bus_read_u8(cmd + 0x31u);
-            if (k > 0 && movers >= 2 && guest_ptr(plane) && tx < w && ty < h) {
+            bool flying = false, chosen = false;
+            if (lb_find_way_live() && k >= 0 && movers >= 2 && tx < w && ty < h) {
+                // Units Find Their Way: cells one can stand on and walk to.
+                uint32_t member[256] = {};
+                flying = true;
+                for (int32_t j = 0; j < count; ++j) {
+                    const uint32_t e = entity_of_handle(bus_read_u16(list + 2u * (uint32_t)j));
+                    lb_routes::Body b;
+                    if (!smart_mover(e, by_class) || !lb_routes::body_of(e, &b)) continue;
+                    member[j] = e;
+                    flying = flying && (b.terrain & lb_routes::kAllTerrain) == lb_routes::kAllTerrain;
+                }
+                int sx = tx, sy = ty;
+                const auto slot = flying ? lb_routes::Slot::before
+                                         : lb_routes::slot(cmd, list, count, idx, tx, ty, member, &sx, &sy);
+                if (slot != lb_routes::Slot::before) {
+                    chosen = true;
+                    if (slot == lb_routes::Slot::cell) {
+                        bus_write_u8(cmd + 0x32u, (uint8_t)sx);
+                        bus_write_u8(cmd + 0x33u, (uint8_t)sy);
+                        g_cpu.R[1] = cmd + 0x2Eu;
+                    }
+                    static unsigned told = 0;
+                    if (told < 64u) {
+                        ++told;
+                        std::fprintf(stderr, "[lb_path] group move to %d,%d: mover %d of %d finds its way to %d,%d\n",
+                                     tx, ty, k, movers, sx, sy);
+                        std::fflush(stderr);
+                    }
+                }
+            }
+            if (!chosen && k > 0 && movers >= 2 && guest_ptr(plane) && tx < w && ty < h) {
                 smart_slots_build();
                 const uint8_t area = bus_read_u8(plane + (uint32_t)tx + (uint32_t)w * (uint32_t)ty);
                 int seen = 0, sx = -1, sy = -1;
@@ -9000,6 +9040,28 @@ static void smart_move_factory(uint32_t addr) {
     if (original) original();
 }
 void smart_move_factory_override(void) { smart_move_factory(kMoveFactory); }
+
+// THE WAY ROUND (lb_routes.inc). FUN_02056A74(plotter, unit, vector, out) picks
+// the point a unit heads for next, at most ten cells along the vector (s16 x at
+// +4, y at +6) to its target; one shorter than eight cells is taken as it is.
+// With permanent ground on the straight line, the vector is replaced by the one
+// to a point on the shortest way round, and the cartridge does the rest: it
+// moves an occupied point aside, walks, waits and sidesteps as ever. On open
+// ground, for units in the air and with the setting off, a pure tail call.
+constexpr uint32_t kNextPoint = 0x02056A74u;   // arm
+void next_point_override(void) {
+    void (*original)(void) = lb_dispatch_original(0, kNextPoint);
+    const uint32_t unit = g_cpu.R[1], vec = g_cpu.R[2];   // the vector is on the guest stack (DTCM)
+    if (vec && guest_ptr(unit) && lb_find_way_live()) {
+        const int ux = bus_read_u8(unit + 0x128u), uy = bus_read_u8(unit + 0x129u);
+        int nx = 0, ny = 0;
+        if (lb_routes::steer(unit, ux + (int16_t)bus_read_u16(vec + 4u), uy + (int16_t)bus_read_u16(vec + 6u), &nx, &ny)) {
+            bus_write_u16(vec + 4u, (uint16_t)(nx - ux));
+            bus_write_u16(vec + 6u, (uint16_t)(ny - uy));
+        }
+    }
+    if (original) original();
+}
 void smart_move_factory_m1_override(void) { smart_move_factory(kMoveFactoryM1); }
 void smart_move_factory_m2_override(void) { smart_move_factory(kMoveFactoryM2); }
 
@@ -14771,6 +14833,8 @@ const NdsDispatchEntry kOverrideTable[] = {
        "attack_anim": "breath" reads blueprint number 8 inside it (docs/496).
        Otherwise a pure tail call. */
     {kDragonBreath, 0u, dragon_breath_override, nullptr},  /* 0x0205152C */
+    /* ARM. The next point on a unit's way (Units Find Their Way). */
+    {kNextPoint, 0u, next_point_override, nullptr},        /* 0x02056A74 */
     {kSetOwner, 0u, set_owner_override, nullptr},          /* 0x020598C4 */
     /* ARM. "Is this unit in state N": with Stunned Heroes Can Cast, a hero
        asked about state 0xB by the HUD or the AI hero answers no (docs/453).
@@ -16926,6 +16990,7 @@ extern "C" void lb_touch_set_extended(int x);     /* below */
 extern "C" void lb_touch_set_extended_y(int y);
 extern "C" void lb_touch_clear_extended(void);
 extern "C" void lb_test_drive(void) {
+    if (lb_find_way_live()) lb_routes::watch();
     static const char* file = std::getenv("LB_TEST_DRIVE_FILE");
     if (!file) return;
     static std::vector<std::string> queue;
@@ -24564,7 +24629,7 @@ constexpr uint32_t kAstarBudgetFast = 0xE3500B01u;    // cmp r0, #0x400
 }  // namespace
 
 extern "C" int lb_fast_path_live(void) {
-    return (lb_rules2_live() & LB_RULE2_FAST_PATH) ? 1 : 0;
+    return (lb_rules2_live() & (LB_RULE2_FAST_PATH | LB_RULE2_FIND_WAY)) ? 1 : 0;
 }
 
 static void apply_fast_path(void) {

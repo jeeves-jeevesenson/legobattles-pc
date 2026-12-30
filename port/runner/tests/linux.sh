@@ -49,6 +49,22 @@ sed -n '/^constexpr uint32_t kMoveFactory = /,/^void smart_move_factory_override
 "$CXX" "${flags[@]}" -I"$tmp" "$tests/test_group_orders.cpp" -o "$tmp/group-orders"
 "$tmp/group-orders" 2> "$tmp/orders.log" || { cat "$tmp/orders.log" >&2; exit 1; }
 
+# Movement on small synthetic maps. With an argument each program runs the
+# earlier rule, which has to fail: a check that cannot fail proves nothing.
+for name in group_targets unit_routes; do
+    "$CXX" "${flags[@]}" -I"$tests" -I"$tmp" "$tests/test_$name.cpp" -o "$tmp/$name" &
+done
+wait
+for name in group_targets unit_routes; do
+    "$tmp/$name" 2> "$tmp/$name.log" || { cat "$tmp/$name.log" >&2; exit 1; }
+    # Its last line has to count the failures: a crash proves nothing either.
+    last=$("$tmp/$name" earlier 2> /dev/null | tail -n 1 || true)
+    if [[ ! $last =~ ^[1-9][0-9]*\ failed$ ]]; then
+        echo "test_$name does not notice the earlier movement: $last" >&2
+        exit 1
+    fi
+done
+
 # Compile the actual hooked translation units without linking generated banks.
 cp -R "$release" "$tmp/tree"
 python3 "$runner/linux/assemble.py" "$tmp/tree"
@@ -77,7 +93,7 @@ check_units() {
         if [[ -n $out ]]; then printf '%s\n' "$out"; fi
     done
 }
-check_units src/{lb_patches,main,gpu2d,lb_visuals}.cpp vendor/melonds/GPU3D_Soft.cpp &
+check_units src/{lb_patches,main,gpu2d,lb_visuals,lb_demo}.cpp vendor/melonds/GPU3D_Soft.cpp &
 first=$!
 check_units src/{lb_overlay,frontend,lb_widemap,debug_server,tier3,lb_hud}.cpp &
 second=$!

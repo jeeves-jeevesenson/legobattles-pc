@@ -918,6 +918,9 @@ int          lb_ai_tap_spells_live(void);
 #define LB_RULE2_THUNDER_FIX    0x08   /* SG-0127: a Thunder Hammer explodes on the unit it hits */
 #define LB_RULE2_FAST_PATH      0x10   /* SG-0131: the A* planner's per-tick budget 6 -> 1024 */
 #define LB_RULE2_OWN_TRANSPORTS 0x20   /* SG-0169: a unit boards only its own army's transport */
+#define LB_RULE2_FIND_WAY       0x40   /* units stay off trees and walls and take the open way (offline only) */
+int          lb_setting_find_way(void);
+int          lb_find_way_live(void);
 int          lb_setting_own_transports(void);
 int          lb_own_transports_live(void);
 int          lb_setting_fast_path(void);

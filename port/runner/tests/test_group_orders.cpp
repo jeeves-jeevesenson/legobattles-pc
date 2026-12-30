@@ -1,10 +1,12 @@
 // Exercise the production move hook up to the handoff to the stock game.
 // Synthetic memory only. Occupancy is scored independently of the area map.
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
 #include <set>
 #include <utility>
+#include <vector>
 
 using Cell = std::pair<int, int>;
 constexpr uint32_t map_base = 0x1000, areas = 0x2000, command = 0x3000, handles = 0x3100;
@@ -41,6 +43,7 @@ static void capture() {
 }
 static auto lb_dispatch_original(int, uint32_t) { return &capture; }
 extern "C" int lb_smart_move_live() { return enabled; }
+extern "C" int lb_find_way_live() { return 0; }   // see test_group_targets.cpp
 
 #include "group_hook.inc"
 
