@@ -47,15 +47,21 @@ def apply(tree: Path) -> None:
     # does no extra work, and runs freely while the displays are updating.
     before = "        const PresentationTicks presentation_ticks = present_screens("
     front.replace(before, """        const bool trace_queue = lb_trace::frames.enabled() && audio && audio_started;
-        const uint32_t queue_at_draw = trace_queue ? audio_queue_count(audio, audio_queue) : 0;
-        const uint64_t gaps_at_draw = trace_queue
-            ? audio_queue.underruns.load(std::memory_order_relaxed) : 0;
+        struct QueueSample { uint32_t frames; uint64_t gaps; };
+        const auto sample_queue = [&]() -> QueueSample {
+            SDL_LockAudioDevice(audio);
+            const QueueSample sample{audio_queue.count,
+                audio_queue.underruns.load(std::memory_order_relaxed)};
+            SDL_UnlockAudioDevice(audio);
+            return sample;
+        };
+        const QueueSample at_draw = trace_queue ? sample_queue() : QueueSample{};
 """ + before)
     after = "        if (!presentation_ticks.ok) {"
     front.replace(after, """        if (trace_queue) {
-            const uint32_t left = audio_queue_count(audio, audio_queue);
-            lb_trace::frames.record("draw_queue", queue_at_draw, left,
-                audio_queue.underruns.load(std::memory_order_relaxed) - gaps_at_draw);
+            const QueueSample after_draw = sample_queue();
+            lb_trace::frames.record("draw_queue", at_draw.frames, after_draw.frames,
+                                    after_draw.gaps - at_draw.gaps);
         }
 """ + after)
     layout = Source(src / "lb_display.inc")
@@ -75,9 +81,10 @@ def apply(tree: Path) -> None:
                                     presentation_ticks.draw * 1000000 / frequency, model_current);""")
     drain = "        audio_max_queue = std::max(audio_max_queue, queued);"
     front.replace(drain, drain + """
-        if (lb_trace::frames.enabled())
-            lb_trace::frames.record("audio", queued,
-                audio_queue.underruns.load(std::memory_order_relaxed), audio_started);""")
+        if (lb_trace::frames.enabled() && audio) {
+            const QueueSample drained = sample_queue();
+            lb_trace::frames.record("audio", drained.frames, drained.gaps, audio_started);
+        }""")
 
     # Main, extra motion, companion window and the alternate split path.
     front.replace("            SDL_RenderPresent(renderer);\n            ++display_presents;",

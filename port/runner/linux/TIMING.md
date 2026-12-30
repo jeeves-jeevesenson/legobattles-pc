@@ -70,5 +70,8 @@ captures with a missing end marker or overflow for full-run comparisons.
 When investigating a transition, compare `draw_queue` to the preceding
 `layout`, `main` and `companion` events. Queue measurements bracket the
 entire screen rendering call, only with active audio. An underrun here
-identifies a time window, not which operation caused it. The sampler takes
-two brief audio device locks in tracing mode. Measure its overhead separately.
+identifies a time window, not which operation caused it. Each snapshot reads both
+queue depth and underruns under the same device lock. Tracing samples once
+after drain with a device and twice more around a draw with active audio.
+Measure the overhead separately. Draw intervals are assigned to the time
+they end. Avoid cutting a scene window through the middle of a transition.
