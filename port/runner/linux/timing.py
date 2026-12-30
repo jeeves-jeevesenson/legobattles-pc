@@ -43,6 +43,31 @@ def apply(tree: Path) -> None:
     front.replace(late, late + """
                 if (lb_trace::frames.enabled() && lb_late)
                     lb_trace::frames.record("late", (lb_now - lb_ptarget) * 1000000 / frequency);""")
+    # Only the measuring path takes the extra audio locks. The callback
+    # does no extra work, and runs freely while the displays are updating.
+    before = "        const PresentationTicks presentation_ticks = present_screens("
+    front.replace(before, """        const bool trace_queue = lb_trace::frames.enabled() && audio && audio_started;
+        const uint32_t queue_at_draw = trace_queue ? audio_queue_count(audio, audio_queue) : 0;
+        const uint64_t gaps_at_draw = trace_queue
+            ? audio_queue.underruns.load(std::memory_order_relaxed) : 0;
+""" + before)
+    after = "        if (!presentation_ticks.ok) {"
+    front.replace(after, """        if (trace_queue) {
+            const uint32_t left = audio_queue_count(audio, audio_queue);
+            lb_trace::frames.record("draw_queue", queue_at_draw, left,
+                audio_queue.underruns.load(std::memory_order_relaxed) - gaps_at_draw);
+        }
+""" + after)
+    layout = Source(src / "lb_display.inc")
+    dirty = "    if (!display_dirty) return;"
+    layout.replace(dirty, dirty + """
+    const auto layout_start = lb_trace::frames.enabled()
+        ? lb_trace::Clock::now() : lb_trace::Clock::time_point{};""")
+    controls = "}\n\nstatic void desktop_controls()"
+    layout.replace(controls, """    if (lb_trace::frames.enabled())
+        lb_trace::frames.record("layout", std::chrono::duration_cast<lb_trace::Micros>(
+            lb_trace::Clock::now() - layout_start).count(), int(desktop_layout), dual_active);
+""" + controls)
     upload = "        phase_upload_ticks += presentation_ticks.upload;"
     front.replace(upload, upload + """
         if (lb_trace::frames.enabled())
@@ -103,5 +128,5 @@ def apply(tree: Path) -> None:
         lb_trace::frames.record("rows",
             std::chrono::duration_cast<lb_trace::Micros>(lb_ct2 - lb_ct1).count());""")
 
-    for source in (main, front, gpu, overlay, refresh, patches):
+    for source in (main, front, gpu, overlay, refresh, patches, layout):
         source.write()

@@ -62,6 +62,9 @@ def summarize(stream, start=0, stop=None):
         "alternate_split_submissions": len(events["split"]),
         "missed_motion_steps": sum(row[1] for row in events["skipped"]),
         "audio_underrun_delta": audio[-1][2] - audio[0][2] if len(audio) > 1 else None,
+        "draw_underruns": (sum(row[3] for row in events["draw_queue"])
+                           if events["draw_queue"] else None),
+        "layout_changes": len(events["layout"]),
         "queue_frames": percentiles(row[1] for row in audio if row[3]),
         "model_scales": sorted({row[3] for row in events["render"]}),
         "field_magnification_x": sorted({round(w / gw, 4) for _, w, gw, _ in events["field_x"]}),
@@ -70,7 +73,7 @@ def summarize(stream, start=0, stop=None):
             label: percentiles(row[col] for row in events[name])
             for label, name, col in (
                 ("host_emu", "host", 1), ("host_composite", "host", 2),
-                ("rows", "rows", 1), ("upload", "render", 1), ("draw", "render", 2),
+                ("layout", "layout", 1), ("rows", "rows", 1), ("upload", "render", 1), ("draw", "render", 2),
                 ("main_swap", "main", 1), ("extra_swap", "extra", 1),
                 ("companion_swap", "companion", 1), ("late", "late", 1),
             )

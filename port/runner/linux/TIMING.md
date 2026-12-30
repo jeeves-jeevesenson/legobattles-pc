@@ -46,6 +46,8 @@ Use intervals between successive events of interest within the same scene.
 | main, extra | normal or intermediate main SDL present duration, µs | | |
 | companion | secondary SDL present duration, µs | | |
 | split | alternate split renderer present duration, µs | | |
+| layout | time applying a dirty layout, µs | resulting mode (0 window, 1 full, 2 dual) | dual active |
+| draw_queue | queued frames before screen rendering | queued frames after rendering | underruns during interval |
 | audio | queued audio frames after drain | cumulative underruns | device started |
 | late | µs past target before pacing wait | | |
 | skipped | intermediate steps skipped by the scheduling loop | | |
@@ -64,3 +66,9 @@ nothing about physical scanout or how many distinct poses were drawn.
 Time from a press to the next main submission is only a scheduling proxy.
 The event could be consumed by a menu or have no visible effect. Discard
 captures with a missing end marker or overflow for full-run comparisons.
+
+When investigating a transition, compare `draw_queue` to the preceding
+`layout`, `main` and `companion` events. Queue measurements bracket the
+entire screen rendering call, only with active audio. An underrun here
+identifies a time window, not which operation caused it. The sampler takes
+two brief audio device locks in tracing mode. Measure its overhead separately.

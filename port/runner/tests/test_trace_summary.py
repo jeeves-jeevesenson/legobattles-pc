@@ -35,6 +35,14 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(result["field_magnification_x"], [2, 2.5])
         self.assertEqual(result["hud_settings"], [1])
 
+    def test_display_stall(self):
+        trace = TRACE.replace("40000,end,11", "34000,layout,12000,2,1\n"
+                              "35000,draw_queue,1024,0,1\n40000,end,13")
+        result = summarize(io.StringIO(trace))
+        self.assertEqual(result["duration_us"]["layout"]["p99"], 12000)
+        self.assertEqual(result["draw_underruns"], 1)
+        self.assertIsNone(summarize(io.StringIO(TRACE))["draw_underruns"])
+
     def test_window(self):
         result = summarize(io.StringIO(TRACE), 5002, 15002)
         self.assertEqual(result["main_sdl"]["events"], 2)
