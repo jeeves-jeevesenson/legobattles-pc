@@ -64,8 +64,24 @@ compile=(
     -Irecompiler/support -Ivendor/freebios -isystem recompiler/third_party
     -isystem runner/vendor/melonds/net/libslirp/src
 )
-for src in src/{main,debug_server,frontend,gpu2d,tier3,lb_visuals,lb_hud,lb_widemap,lb_overlay,lb_patches}.cpp \
-           vendor/melonds/GPU3D_Soft.cpp; do
-    echo "Checking $src"
-    "$CXX" "${compile[@]}" "${headers[@]}" -DLB_LINUX_DESKTOP=1 "runner/$src"
-done
+# Two rows side by side, about equally long. Both are waited for by name, so
+# neither can be missed.
+check_units() {
+    local src out
+    for src in "$@"; do
+        out=$("$CXX" "${compile[@]}" "${headers[@]}" -DLB_LINUX_DESKTOP=1 "runner/$src" 2>&1) || {
+            printf 'Failed %s\n%s\n' "$src" "$out" >&2
+            return 1
+        }
+        printf 'Checked %s\n' "$src"
+        if [[ -n $out ]]; then printf '%s\n' "$out"; fi
+    done
+}
+check_units src/{lb_patches,main,gpu2d,lb_visuals}.cpp vendor/melonds/GPU3D_Soft.cpp &
+first=$!
+check_units src/{lb_overlay,frontend,lb_widemap,debug_server,tier3,lb_hud}.cpp &
+second=$!
+status=0
+wait "$first" || status=1
+wait "$second" || status=1
+exit "$status"
