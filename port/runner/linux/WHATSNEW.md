@@ -3,7 +3,14 @@
 Newest first. Written for the player; the numbers after each point lead to the
 list in BACKLOG.md.
 
-## 30 December 2026, "Cinema"
+## 30 December 2026, "Steady hands"
+
+- **The controls keep their size when you zoom out.** The buttons at the edge
+  used to shrink with the map until they were hard to hit. Very close to the map
+  they still grow a little. Switch: Settings > Display, "Keep controls the same
+  size". (LB-14)
+
+## 30 December 2026, "Cinema" (6d72c23)
 
 - **Cutscenes run at full speed.** They used to run 11 % too slow with broken
   sound, because the game's film player was the one part that had never been
@@ -31,8 +38,10 @@ list in BACKLOG.md.
   almost full speed. With 100 it is still too slow, but less so. The processor
   has about a third less to do. (LB-06, LB-15)
 - **The sound holds better in big battles.** The game keeps a larger reserve of
-  sound, so one slow moment no longer tears a hole in it. With 100 units
-  fighting there were 24 gaps in place of 77 in the same fight; a few are left.
+  sound, so one slow moment no longer tears a hole in it. In one recorded fight
+  of 100 units it leaves 161 gaps in place of 215 (three runs each), so that is
+  still far from good. An earlier note here said 24 in place of 77; that came
+  from fights that were not the same.
   Sounds come about 35 thousandths of a second later than before. (LB-15)
 - **The sound keeps going while the display changes,** for example with F11 or
   F10. (LB-03)

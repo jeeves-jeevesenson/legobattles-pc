@@ -44,6 +44,7 @@
 {"Settings", "Display", "Fit small maps (F8)", "Fit the whole mission into the window when zooming out. Unused space appears around the map. Disable to fill the screen. Offline Enhanced mode only."},
 {"Settings", "Display", "Mouse Wheel Zooms", "Turning the mouse wheel over the battlefield changes Magnification."},
 {"Settings", "Display", "HUD scale", "Size of the on-screen game buttons."},
+{"Settings", "Display", "Keep controls the same size", "The buttons, the minimap and the portrait keep their size when you zoom. Off: they grow and shrink with the map."},
 {"Settings", "Display", "Reset screen sizes", ""},
 {"Settings", "Display", "Steady game pacing (30 Hz)", "On: smooth, even game steps, 30 a second. Off: the cartridge's own uneven steps, at about the pace melonDS plays at (units build and move about 6% faster). Online, everyone plays at the host's choice."},
 {"Settings", "Display", "Level Palettes", "Terrain colours. FactionWars is that romhack's recolour (also used by REbalance and FunLite2, minus FunLite2's black King water). Random picks one per level. Per-Mod uses the ROM's own palettes. Changes at once, even mid-battle. Only you se"},
