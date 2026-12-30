@@ -3,7 +3,7 @@
 Newest first. Written for the player; the numbers after each point lead to the
 list in BACKLOG.md.
 
-## Next version, not installed yet
+## Evening of 30 December 2026, "Quick steps"
 
 - **Big battles run a little faster again.** Going from one part of the game's
   code to the next takes less work. With three players it ran 24.6 instead of

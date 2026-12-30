@@ -27,7 +27,7 @@ A passing test never means confirmed.
 | LB-14 | Zooming with the wheel changes the size of the controls | "scrolling changes the ui size" (30 Dec) | committed b638508: the controls keep their size when zooming out, clicks hit at the smallest and the largest zoom. Zoomed in close they still grow, to 2.5 times: open whether that should go too |
 | LB-03 | Sound gaps when the display layout changes | none | in work. bff3653 keeps the sound fed while the display changes; to be counted in the running game |
 | LB-17 | Clicking into fog shows parts of it for a moment | "clicking in the fog of war reveals parts of it for a moment" (27 Dec) | called fixed before the move (27 to 29 Dec), to be checked again |
-| LB-18 | Controls appear at their old DS position in the middle | "so weirdly in the middle" (27 Dec) | called fixed before the move (27 to 29 Dec), to be checked again |
+| LB-18 | Controls appear at their old DS position in the middle | "so weirdly in the middle" (27 Dec) | only in one small window: panels that were moved by hand keep their distance from the edge in pixels, so they land in the middle. Put aside, the owner plays on two screens ("i dont really ever use this feature", 30 Dec) |
 | LB-19 | Small story maps limit the view | "some levels confine the map size and that sucks" (27 Dec) | F8 exists since before the move, edges to be checked |
 | LB-20 | Check mark half missing while building | screenshot (27 Dec) | called fixed before the move, to be checked at several zooms |
 | LB-21 | Health bars come off moving units | none | installed 7b00d57, committed 2a2a707 |
