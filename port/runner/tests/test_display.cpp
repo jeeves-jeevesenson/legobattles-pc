@@ -14,7 +14,7 @@ constexpr unsigned SDL_WINDOW_FULLSCREEN = 1, SDL_WINDOW_FULLSCREEN_DESKTOP = 0x
 constexpr unsigned SDL_WINDOW_MAXIMIZED = 2, SDL_WINDOW_MINIMIZED = 4;
 constexpr int SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS = 0;
 static int monitors = 2, enters = 0, leaves = 0, destroys = 0, moves = 0;
-static bool mirror = false, fail_mode = false;
+static bool mirror = false, fail_mode = false, fail_exit = false;
 static struct { bool enhanced = true; } g_set;
 
 SDL_Window* SDL_GL_GetCurrentWindow() { return nullptr; }
@@ -37,6 +37,7 @@ int SDL_SetWindowFullscreen(SDL_Window* w, unsigned flags) {
     if (flags) ++enters;
     else ++leaves;
     if (flags && fail_mode) return -1;
+    if (!flags && fail_exit) return -1;
     w->flags = flags;
     return 0;
 }
@@ -185,5 +186,150 @@ int main() {
     change(DesktopLayout::Full);
     assert(desktop_layout == DesktopLayout::Window && !dual_active);
     test_companion_cache();
+    auto check_cfg = [&](DesktopLayout expected_mode, int expected_screen) {
+        int mode = -1, screen = -1;
+        FILE* f = std::fopen(settings_path("display.cfg").c_str(), "r");
+        assert(f != nullptr);
+        const int got = std::fscanf(f, "%d %d", &mode, &screen);
+        std::fclose(f);
+        assert(got == 2 && mode == static_cast<int>(expected_mode) && screen == expected_screen);
+    };
+    fail_mode = false;
+    mirror = false;
+    g_set.enhanced = true;
+    monitors = 2;
+
+    // Failed fullscreen exit on a windowed request from single fullscreen.
+    change(DesktopLayout::Full);
+    assert(main.flags == SDL_WINDOW_FULLSCREEN_DESKTOP && main.monitor == 0);
+    assert(desktop_layout == DesktopLayout::Full && !dual_active);
+    assert(main_monitor == 0 && other_monitor == 1);
+    check_cfg(DesktopLayout::Full, 0);
+
+    int before_enters = enters, before_leaves = leaves, before_moves = moves, before_destroys = destroys;
+    fail_exit = true;
+    change(DesktopLayout::Window);
+    assert(leaves == before_leaves + 1 && enters == before_enters && moves == before_moves && destroys == before_destroys);
+    assert(main.flags == SDL_WINDOW_FULLSCREEN_DESKTOP && main.monitor == 0);
+    assert(desktop_layout == DesktopLayout::Full && !dual_active);
+    assert(main_monitor == 0 && other_monitor == 1);
+    assert(!display_dirty && !display_write);
+    check_cfg(DesktopLayout::Full, 0);
+
+    display_tick(&main);
+    assert(leaves == before_leaves + 1 && enters == before_enters && moves == before_moves && destroys == before_destroys);
+    assert(desktop_layout == DesktopLayout::Full && !dual_active);
+    check_cfg(DesktopLayout::Full, 0);
+
+    fail_exit = false;
+    change(DesktopLayout::Window);
+    assert(leaves == before_leaves + 2 && enters == before_enters && moves == before_moves && destroys == before_destroys);
+    assert(main.flags == 0 && main.monitor == 0);
+    assert(desktop_layout == DesktopLayout::Window && !dual_active);
+    check_cfg(DesktopLayout::Window, 0);
+
+    // Failed fullscreen exit on a windowed request from dual fullscreen.
+    change(DesktopLayout::Dual);
+    assert(main.flags == SDL_WINDOW_FULLSCREEN_DESKTOP && main.monitor == 0);
+    assert(desktop_layout == DesktopLayout::Dual && dual_active);
+    assert(main_monitor == 0 && other_monitor == 1);
+    check_cfg(DesktopLayout::Dual, 0);
+
+    before_enters = enters;
+    before_leaves = leaves;
+    before_moves = moves;
+    before_destroys = destroys;
+    fail_exit = true;
+    change(DesktopLayout::Window);
+    assert(leaves == before_leaves + 1 && enters == before_enters && moves == before_moves && destroys == before_destroys + 1);
+    assert(main.flags == SDL_WINDOW_FULLSCREEN_DESKTOP && main.monitor == 0);
+    assert(desktop_layout == DesktopLayout::Full && !dual_active);
+    assert(main_monitor == 0 && other_monitor == 1);
+    assert(!display_dirty && !display_write);
+    check_cfg(DesktopLayout::Dual, 0);
+
+    display_tick(&main);
+    assert(leaves == before_leaves + 1 && enters == before_enters && moves == before_moves && destroys == before_destroys + 1);
+    assert(desktop_layout == DesktopLayout::Full && !dual_active);
+    check_cfg(DesktopLayout::Dual, 0);
+
+    fail_exit = false;
+    change(DesktopLayout::Window);
+    assert(leaves == before_leaves + 2 && enters == before_enters && moves == before_moves && destroys == before_destroys + 1);
+    assert(main.flags == 0 && main.monitor == 0);
+    assert(desktop_layout == DesktopLayout::Window && !dual_active);
+    check_cfg(DesktopLayout::Window, 0);
+
+    // Failed fullscreen exit on a monitor swap from dual fullscreen.
+    change(DesktopLayout::Dual);
+    assert(main.flags == SDL_WINDOW_FULLSCREEN_DESKTOP && main.monitor == 0);
+    assert(desktop_layout == DesktopLayout::Dual && dual_active);
+    assert(main_monitor == 0 && other_monitor == 1);
+    check_cfg(DesktopLayout::Dual, 0);
+
+    before_enters = enters;
+    before_leaves = leaves;
+    before_moves = moves;
+    before_destroys = destroys;
+    fail_exit = true;
+    change(DesktopLayout::Dual, true);
+    assert(leaves == before_leaves + 1 && enters == before_enters && moves == before_moves && destroys == before_destroys + 1);
+    assert(main.flags == SDL_WINDOW_FULLSCREEN_DESKTOP && main.monitor == 0);
+    assert(desktop_layout == DesktopLayout::Full && !dual_active);
+    assert(main_monitor == 0 && other_monitor == 1);
+    assert(!display_dirty && !display_write);
+    check_cfg(DesktopLayout::Dual, 0);
+
+    display_tick(&main);
+    assert(leaves == before_leaves + 1 && enters == before_enters && moves == before_moves && destroys == before_destroys + 1);
+    assert(main.flags == SDL_WINDOW_FULLSCREEN_DESKTOP && main.monitor == 0);
+    assert(desktop_layout == DesktopLayout::Full && !dual_active);
+    assert(main_monitor == 0 && other_monitor == 1);
+    check_cfg(DesktopLayout::Dual, 0);
+
+    fail_exit = false;
+    change(DesktopLayout::Dual, true);
+    assert(leaves == before_leaves + 2 && enters == before_enters + 1 && moves == before_moves + 1 && destroys == before_destroys + 2);
+    assert(main.flags == SDL_WINDOW_FULLSCREEN_DESKTOP && main.monitor == 1);
+    assert(desktop_layout == DesktopLayout::Dual && dual_active);
+    assert(main_monitor == 1 && other_monitor == 0);
+    check_cfg(DesktopLayout::Dual, 1);
+
+    // Failed swap from monitor 1 preserves actual monitor 1 without persisting.
+    before_enters = enters;
+    before_leaves = leaves;
+    before_moves = moves;
+    before_destroys = destroys;
+    fail_exit = true;
+    change(DesktopLayout::Dual, true);
+    assert(leaves == before_leaves + 1 && enters == before_enters && moves == before_moves && destroys == before_destroys + 1);
+    assert(main.flags == SDL_WINDOW_FULLSCREEN_DESKTOP && main.monitor == 1);
+    assert(desktop_layout == DesktopLayout::Full && !dual_active);
+    assert(main_monitor == 1 && other_monitor == 0);
+    assert(!display_dirty && !display_write);
+    check_cfg(DesktopLayout::Dual, 1);
+
+    // Failed exit when the window's display index is out of range keeps main_monitor valid.
+    before_enters = enters;
+    before_leaves = leaves;
+    before_moves = moves;
+    before_destroys = destroys;
+    monitors = 1;
+    change(DesktopLayout::Window);
+    assert(leaves == before_leaves + 1 && enters == before_enters && moves == before_moves && destroys == before_destroys);
+    assert(main.flags == SDL_WINDOW_FULLSCREEN_DESKTOP && main.monitor == 1);
+    assert(desktop_layout == DesktopLayout::Full && !dual_active);
+    assert(main_monitor == 0 && other_monitor == -1);
+    assert(!display_dirty && !display_write);
+    check_cfg(DesktopLayout::Dual, 1);
+
+    monitors = 2;
+    fail_exit = false;
+    change(DesktopLayout::Window);
+    assert(leaves == before_leaves + 2 && enters == before_enters && moves == before_moves && destroys == before_destroys);
+    assert(main.flags == 0);
+    assert(desktop_layout == DesktopLayout::Window && !dual_active);
+    assert(main_monitor == 0 && other_monitor == 1);
+    check_cfg(DesktopLayout::Window, 0);
     std::puts("Display transitions, swaps, fallback and mode failure passed.");
 }

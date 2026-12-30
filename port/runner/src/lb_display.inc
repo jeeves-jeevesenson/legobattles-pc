@@ -128,7 +128,8 @@ static void display_tick(SDL_Window* window) {
     if (!display_dirty) return;
     display_dirty = false;
     companion_cache.invalidate();
-    if (main_monitor < 0 || main_monitor >= SDL_GetNumVideoDisplays()) main_monitor = 0;
+    const int displays = SDL_GetNumVideoDisplays();
+    if (main_monitor < 0 || main_monitor >= displays) main_monitor = 0;
     other_monitor = select_other(main_monitor);
     if (dual_active || desktop_layout != DesktopLayout::Window) top_own_destroy();
     // Full and dual use the same main desktop window. A mode reset here
@@ -139,10 +140,16 @@ static void display_tick(SDL_Window* window) {
         (flags & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP &&
         !(flags & SDL_WINDOW_MINIMIZED) && SDL_GetWindowDisplayIndex(window) == main_monitor;
     if (!keep_main) {
-        if (flags & SDL_WINDOW_FULLSCREEN)
-            SDL_SetWindowFullscreen(window, 0);
-        if (fullscreen && !make_full(window, main_monitor))
+        if ((flags & SDL_WINDOW_FULLSCREEN) && SDL_SetWindowFullscreen(window, 0) != 0) {
+            std::fprintf(stderr, "[lb_display] fullscreen exit failed: %s\n", SDL_GetError());
+            const int current = SDL_GetWindowDisplayIndex(window);
+            if (current >= 0 && current < displays) main_monitor = current;
+            other_monitor = select_other(main_monitor);
+            desktop_layout = DesktopLayout::Full;
+            display_write = false;
+        } else if (fullscreen && !make_full(window, main_monitor)) {
             desktop_layout = DesktopLayout::Window;
+        }
     }
     dual_active = desktop_layout == DesktopLayout::Dual && other_monitor >= 0 && enhanced;
     if (display_write) {
