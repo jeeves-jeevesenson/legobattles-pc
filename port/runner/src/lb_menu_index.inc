@@ -40,7 +40,7 @@
 {"Settings", "Display", "Smooth camera scrolling", "Show intermediate camera positions between game updates in offline battles."},
 {"Settings", "Display", "Smooth unit movement", "Move visible units and health bars between game updates. Crowded or obscured units keep their original timing."},
 {"Settings", "Display", "Smooth sprite animation", "Interpolate matching edges between similar poses. Distinct poses, overlaps and fog keep the original frames."},
-{"Settings", "Display", "High refresh motion", "Use extra frames on supported displays up to 150 FPS when performance allows. Game speed stays the same. Turn off to limit smoothing to 60 FPS."},
+{"Settings", "Display", "High refresh motion", "Use extra frames on supported displays up to 180 FPS when performance allows. Game speed stays the same. Turn off to limit smoothing to 60 FPS."},
 {"Settings", "Display", "Fit small maps (F8)", "Fit the whole mission into the window when zooming out. Unused space appears around the map. Disable to fill the screen. Offline Enhanced mode only."},
 {"Settings", "Display", "Mouse Wheel Zooms", "Turning the mouse wheel over the battlefield changes Magnification."},
 {"Settings", "Display", "HUD scale", "Size of the on-screen game buttons."},

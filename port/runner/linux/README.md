@@ -120,7 +120,7 @@ Leave **Steady game pacing** on for the 30 Hz battle simulation. With
   outlines or color runs match. Turn this off to keep the original poses
   while still smoothing movement.
 - **High refresh motion** uses the active display rate to budget up to
-  90, 120 or 150 presentations per second during motion. Disable it for
+  180 presentations per second during motion. Disable it for
   a 60 FPS target. Static scenes need fewer presentations.
 - **Adaptive 3D resolution** lowers the requested model scale under load.
   The model setting does not increase the source resolution of sprites.

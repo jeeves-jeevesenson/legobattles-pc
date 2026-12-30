@@ -2320,7 +2320,7 @@ void tab_display() {
             badge(WIRED);
         }
         ImGui::Checkbox("High refresh motion", &g_set.fast_pan);
-        help("Use extra frames on supported displays up to 150 FPS when performance allows.\n"
+        help("Use extra frames on supported displays up to 180 FPS when performance allows.\n"
              "Game speed stays the same. Turn off to limit smoothing to 60 FPS.");
         badge(WIRED);
     }
