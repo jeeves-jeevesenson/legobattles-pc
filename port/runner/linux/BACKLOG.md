@@ -1,11 +1,49 @@
 # LEGO Battles desktop backlog
 
-**Proposed · 29 December 2026 · Linux desktop first**
-
 The first milestone is a long, busy battle at 1440p with responsive controls,
 stable audio and consistent frame times. Keep the simulation at **30 Hz** at
 normal speed. Protect the campaign save and the original pixel art. New content
 can wait until this works reliably.
+
+## The list
+
+Every piece of work has a row here and its commits end with
+`Refs: LB-n`. Work that has no row gets one before it starts. A passing
+remark of the owner is marked "idea".
+
+States: **open**, **in work**, **committed** (hash), **installed** (version on
+the laptop), **confirmed** (the owner has seen it in the game), **no** (reason).
+A passing test never means confirmed.
+
+| No. | What | Owner's words, date | State |
+| --- | --- | --- | --- |
+| LB-11 | Units walk into a dead end beside an open lane | "ai goes a bad path first before trying a new path" (30 Dec) | in work |
+| LB-12 | Group targets in trees and walls | "in some cases is in trees and walls" (30 Dec) | in work |
+| LB-13 | One stuck unit blocks the line behind it | "they still do get stuck in a line if one guy gets stuck at all" (30 Dec) | open |
+| LB-15 | Slow and choppy with many units on screen | "it can get choppy and laggy with audio bugging out" (30 Dec), "its really choppy" (23 Dec) | in work. Causes measured: overhead per translated instruction, and the pacing gives time away |
+| LB-16 | Slow cutscenes with broken sound | "like the cutscenes" (30 Dec) | softened, installed cf8cf19. Cause measured: the film decoder has no translation. In work |
+| LB-09 | Moving pictures at the screen's 165 Hz | "was it not 165 fps before?" (28 Dec) | committed d58a65f, was limited to 150 |
+| LB-14 | Zooming with the wheel changes the size of the controls | "scrolling changes the ui size" (30 Dec) | open, needs a choice of size by the owner |
+| LB-03 | Sound gaps when the display layout changes | none | open |
+| LB-17 | Clicking into fog shows parts of it for a moment | "clicking in the fog of war reveals parts of it for a moment" (27 Dec) | called fixed before the move (27 to 29 Dec), to be checked again |
+| LB-18 | Controls appear at their old DS position in the middle | "so weirdly in the middle" (27 Dec) | called fixed before the move (27 to 29 Dec), to be checked again |
+| LB-19 | Small story maps limit the view | "some levels confine the map size and that sucks" (27 Dec) | F8 exists since before the move, edges to be checked |
+| LB-20 | Check mark half missing while building | screenshot (27 Dec) | called fixed before the move, to be checked at several zooms |
+| LB-21 | Health bars come off moving units | none | committed 2a2a707 |
+| LB-22 | Fine wheels zoom unevenly or not at all | none | committed f9a8a05 |
+| LB-23 | A failed change out of fullscreen leaves a broken window | none | committed dcec789 |
+| LB-06 | Pictures are drawn that nobody sees | "what is all my cpu being used on" (23 Dec) | second screen installed cf8cf19, battle picture committed 3fbe216 |
+| LB-05 | Find what the slowest moments cost | "huge performance increase" (30 Dec) | in work, first figures 30 Dec |
+| LB-02 | Counters for late steps, late pictures and sound gaps | none | committed 99dee45, earlier parts installed cf8cf19 |
+| LB-07 | Bring back model detail after a slow moment | none | open |
+| LB-08 | Draw from the scene instead of from finished pictures | none | open, large |
+| LB-01 | Rebuild the installed game from the sources | none | installed cf8cf19 by the updater, way back exists |
+| LB-10 | Release check of one hour | "100% the game" (27 Dec) | open |
+| LB-24 | One source: laptop fork, snapshot and private patch together | none | open, after the night's fixes |
+| LB-26 | One list, clean commits, releases with a name | "a solid routine and workflow [...] so its own work is easily trackable and it makes professional commits" (30 Dec) | in work |
+| LB-25 | New maps, missions and other content | "could we add content? levels? maps?" (30 Dec) | idea, after stability |
+
+The sections below hold the details of single rows.
 
 ## What counts as a frame?
 
