@@ -3,6 +3,16 @@
 Newest first. Written for the player; the numbers after each point lead to the
 list in BACKLOG.md.
 
+## Next version, not installed yet
+
+- **Big battles run a little faster again.** Going from one part of the game's
+  code to the next takes less work. With three players it ran 24.6 instead of
+  23.6 steps a second when the armies appear and 28.4 instead of 27.9 in the
+  first big fight (one recorded battle, three runs each). Full speed is 30, so
+  that is still a little too slow. (LB-15)
+- **The menu names the right limit.** Settings > Display, "High refresh motion"
+  goes up to 180 pictures a second. The text still said 150. (LB-09)
+
 ## 30 December 2026, "Steady hands"
 
 - **The controls keep their size when you zoom out.** The buttons at the edge
