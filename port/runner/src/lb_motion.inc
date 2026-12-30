@@ -90,12 +90,14 @@ struct MotionLayers {
             if (!safe)
                 continue;
             // A partially obscured selected bar is ambiguous.
-            if (sw == 24 && !by) {
-                for (int k = 0; k < 22; ++k)
-                    if (mv_kind[y - 4][x + k] == 132) {
-                        safe = false;
-                        break;
-                    }
+            if (sw == 24 && by < 10) {
+                const int stop = by ? -by : -2;
+                for (int j = -10; j < stop && safe; ++j)
+                    for (int k = 0; k < 22; ++k)
+                        if (mv_kind[y + j][x + k] == 132) {
+                            safe = false;
+                            break;
+                        }
             }
             int area = 0, match = 0, common = 0;
             const bool compare = pair && int(last.visible.size()) == rh * sw;

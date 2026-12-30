@@ -130,6 +130,65 @@ int main() {
     paint(94);
     mv_kind[Y][X - 2] = 4;
     check(false);
+    auto clear_bar = [](int top_off, int bot_off) {
+        for (int j = top_off; j < bot_off; ++j)
+            for (int k = 0; k < 22; ++k)
+                mv_kind[Y + j][X + k] = 2;
+    };
+    // Ambiguous bar: missing Y-4 row only, leaving other bar rows marked 132.
+    for (int step = 0; step < 2; ++step) {
+        paint(step ? 52 : 50);
+        clear_bar(-4, -3);
+        motion.collect(src.data(), w, h, 0, 0, step != 0);
+        assert(motion.items.empty());
+    }
+    // Ambiguous bar: single stray remnant in bar zone with no complete bar.
+    for (int step = 0; step < 2; ++step) {
+        paint(step ? 52 : 50);
+        clear_bar(-10, -2);
+        mv_kind[Y - 9][X + 5] = 132;
+        motion.collect(src.data(), w, h, 0, 0, step != 0);
+        assert(motion.items.empty());
+    }
+    // Ambiguous bar: single stray upper pixel above a complete lower bar.
+    for (int step = 0; step < 2; ++step) {
+        paint(step ? 52 : 50);
+        clear_bar(-10, -6);
+        mv_kind[Y - 10][X + 10] = 132;
+        motion.collect(src.data(), w, h, 0, 0, step != 0);
+        assert(motion.items.empty());
+    }
+    // Clean case: full two-bar display (eight rows, y-10..y-3).
+    paint(50);
+    motion.collect(src.data(), w, h, 0, 0, false);
+    assert(motion.items.empty());
+    paint(52);
+    motion.collect(src.data(), w, h, 0, 0, true);
+    assert(motion.items.size() == 1u);
+    assert(motion.items[0].bar && motion.items[0].y == Y - 10 && motion.items[0].h == 34 &&
+           motion.items[0].dx == 2 && motion.items[0].dy == 0);
+    // Clean case: genuine single-bar display (four rows, y-6..y-3).
+    paint(50);
+    clear_bar(-10, -6);
+    motion.collect(src.data(), w, h, 0, 0, false);
+    assert(motion.items.empty());
+    paint(52);
+    clear_bar(-10, -6);
+    motion.collect(src.data(), w, h, 0, 0, true);
+    assert(motion.items.size() == 1u);
+    assert(motion.items[0].bar && motion.items[0].y == Y - 6 && motion.items[0].h == 30 &&
+           motion.items[0].dx == 2 && motion.items[0].dy == 0);
+    // Clean case: fully absent bar.
+    paint(50);
+    clear_bar(-10, -2);
+    motion.collect(src.data(), w, h, 0, 0, false);
+    assert(motion.items.empty());
+    paint(52);
+    clear_bar(-10, -2);
+    motion.collect(src.data(), w, h, 0, 0, true);
+    assert(motion.items.size() == 1u);
+    assert(!motion.items[0].bar && motion.items[0].y == Y && motion.items[0].h == 24 &&
+           motion.items[0].dx == 2 && motion.items[0].dy == 0);
     std::mt19937 rnd(1041);
     std::vector<uint32_t> old(48 * 58), now(48 * 58), bt;
     for (int z = 0; z < 20000; z++) {
