@@ -20,6 +20,7 @@ bash -n "$root/port/build-linux.sh"
 python3 "$tests/test_stage_run.py"
 python3 "$tests/test_trace_summary.py"
 python3 "$tests/test_compositor.py" "$release"
+python3 "$tests/test_stop_flag.py" "$release"
 
 read -ra soundtouch <<< "$(pkg-config --cflags --libs soundtouch)"
 read -ra headers <<< "$(pkg-config --cflags sdl2 soundtouch)"

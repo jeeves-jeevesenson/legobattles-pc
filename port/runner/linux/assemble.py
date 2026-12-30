@@ -16,6 +16,7 @@ import decode
 import display
 import presentation
 import runtime
+import stopflag
 import terrain
 import timing
 import view
@@ -73,6 +74,7 @@ def assemble(tree: Path) -> None:
     presentation.apply(tree)
     runtime.apply(tree)
     timing.apply(tree)
+    stopflag.apply(tree)
 
     from anchors import Source
     front = Source(runner / "src/frontend.cpp")
