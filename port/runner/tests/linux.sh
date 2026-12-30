@@ -18,6 +18,7 @@ trap 'rm -r -- "$tmp"' EXIT
 
 bash -n "$root/port/build-linux.sh"
 python3 "$tests/test_stage_run.py"
+python3 "$tests/test_trace_summary.py"
 python3 "$tests/test_compositor.py" "$release"
 
 read -ra soundtouch <<< "$(pkg-config --cflags --libs soundtouch)"

@@ -14,6 +14,21 @@ power, rules, resolution, model scale and camera motion identical. Record
 the build digest, and never substitute a virtual refresh override for a
 physical measurement.
 
+## Compare a scene
+
+From the repository root, select a time window in seconds. Omit both flags
+to summarize the whole capture.
+
+```sh
+python3 port/runner/linux/summarize_trace.py "$capture" --start 120 --stop 180
+```
+
+The JSON summary uses nearest-rank percentiles. Each event rate covers the
+span from its first to last sample in the selected window. A single event
+has no rate. The audio delta spans the first and last recorded queue samples.
+A gap over 50 ms can be intentional in a static scene. Keep loading screens
+and inactive windows out of a sustained motion comparison.
+
 ## Schema
 
 Each row contains `time_us,event,a,b,c`. Sort by monotonic microseconds

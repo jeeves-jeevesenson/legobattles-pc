@@ -1,0 +1,97 @@
+"""Summarize a complete desktop timing trace, optionally within a scene."""
+
+import argparse
+import csv
+import json
+import math
+from collections import defaultdict
+from pathlib import Path
+
+
+def percentiles(values):
+    ordered = sorted(values)
+    return {
+        f"p{p}": ordered[math.ceil(p * len(ordered) / 100) - 1] if ordered else None
+        for p in (50, 95, 99)
+    }
+
+
+def pacing(times):
+    times = sorted(times)
+    gaps = [b - a for a, b in zip(times, times[1:])]
+    span = sum(gaps)
+    return {
+        "events": len(times),
+        "per_second": round(len(gaps) * 1_000_000 / span, 2) if span else None,
+        "interval_us": percentiles(gaps),
+        "gaps_over_50_ms": sum(gap > 50_000 for gap in gaps),
+    }
+
+
+def summarize(stream, start=0, stop=None):
+    if start < 0 or (stop is not None and stop <= start):
+        raise ValueError("Expected a positive time range")
+    rows = csv.reader(stream)
+    if next(rows, []) != ["time_us", "event", "a", "b", "c"]:
+        raise ValueError("Invalid trace header")
+    events = defaultdict(list)
+    count = 0
+    for tick, name, a, b, c in rows:
+        t, x, y, z = map(int, (tick, a, b, c))
+        if name == "end":
+            if y or x != count or next(rows, None) is not None:
+                raise ValueError("Overflow or inconsistent event count")
+            break
+        count += 1
+        if t >= start and (stop is None or t < stop):
+            events[name].append((t, x, y, z))
+    else:
+        raise ValueError("Missing end marker")
+    if not events:
+        raise ValueError("No events within requested range")
+
+    def times(*names):
+        return [row[0] for name in names for row in events[name]]
+
+    audio = events["audio"]
+    return {
+        "game_pass": pacing(times("pass")),
+        "main_sdl": pacing(times("main", "extra")),
+        "companion_sdl": pacing(times("companion")),
+        "extra_submissions": len(events["extra"]),
+        "alternate_split_submissions": len(events["split"]),
+        "missed_motion_steps": sum(row[1] for row in events["skipped"]),
+        "audio_underrun_delta": audio[-1][2] - audio[0][2] if len(audio) > 1 else None,
+        "queue_frames": percentiles(row[1] for row in audio if row[3]),
+        "model_scales": sorted({row[3] for row in events["render"]}),
+        "field_magnification_x": sorted({round(w / gw, 4) for _, w, gw, _ in events["field_x"]}),
+        "hud_settings": sorted({v / 1000 for _, _, _, v in events["field_x"]}),
+        "duration_us": {
+            label: percentiles(row[col] for row in events[name])
+            for label, name, col in (
+                ("host_emu", "host", 1), ("host_composite", "host", 2),
+                ("rows", "rows", 1), ("upload", "render", 1), ("draw", "render", 2),
+                ("main_swap", "main", 1), ("extra_swap", "extra", 1),
+                ("companion_swap", "companion", 1), ("late", "late", 1),
+            )
+        },
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("trace", type=Path)
+    parser.add_argument("--start", type=float, default=0, help="start in seconds, inclusive")
+    parser.add_argument("--stop", type=float, help="stop in seconds, exclusive")
+    args = parser.parse_args()
+    try:
+        with args.trace.open(newline="", encoding="utf-8") as stream:
+            report = summarize(stream, round(args.start * 1e6),
+                               None if args.stop is None else round(args.stop * 1e6))
+    except (OSError, ValueError, OverflowError, csv.Error, ZeroDivisionError) as exc:
+        parser.error(str(exc))
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()
