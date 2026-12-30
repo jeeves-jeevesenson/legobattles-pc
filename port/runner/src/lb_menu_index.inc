@@ -19,6 +19,8 @@
 {"Settings", "Display", "Visuals 2.0", "Visuals 1.0: the port's look as it has been. Visuals 2.0: presentation improvements by Jaime A. Vives, adapted from his own LEGO Battles PC port. Every part can be switched on or off by itself below. Only you see them; online and replays ar"},
 {"Settings", "Display", "Visuals 2.0 parts", ""},
 {"Settings", "Display", "Cutscene Theatre", "The story films fill the main window instead of the small Top Screen panel, with their pause, play and skip buttons in a strip below. Needs Enhanced mode."},
+{"Settings", "Display", "Pixel-perfect cutscenes", "Keep the original movie pixels sharp. Scale in whole steps when the window fits. Turns off Anime4K."},
+{"Settings", "Display", "Smooth cutscene pans", "Move the whole image in smaller steps during steady camera moves. Keep cuts and other action at the original frame rate."},
 {"Settings", "Display", "Cutscene Upscaling", "Cleans up the films' block noise and doubles their resolution with Anime4K (by bloc97, MIT licence), as Jaime A. Vives' port does. Runs on a spare core while a film plays. Needs Cutscene Theatre."},
 {"Settings", "Display", "Victory Fireworks", "Fireworks go off over the battlefield when you win a battle."},
 {"Settings", "Display", "Spell Screen Shake", "The screen shakes briefly for Fireball, Artillery and Space Laser. (Earthquake already shakes it on the DS, so it is left as it is.) Needs Enhanced mode."},

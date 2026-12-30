@@ -10,13 +10,8 @@
 // ARM9 code): 256x144 at 15 fps, letterboxed into rows 24..167 of the TOP
 // screen -- which in Enhanced is the small Top Screen panel, while the main
 // window shows only the bottom screen's pause / play / skip buttons.
-//   * A film is recognised by its picture: the top screen black above row 24
-//     and below row 168, something in between, and that something changing
-//     at film speed (6 or more new pictures in the last second; films run at
-//     15). A paused film keeps its bars, so the theatre stays for it; menu
-//     art and a top screen gone black do not qualify. (The movie VRAM
-//     transfer's byte at *0x02027418 looked like a frame counter in the
-//     decompilation; measured, it moves once per film, so it is not used.)
+//   * Read the playback flag and movie length for this cartridge. The
+//     flag stays set across black frames, fades, and user pauses.
 //   * The theatre (lb_visuals_front.inc) shows the film large in the main
 //     window, with the bottom screen's buttons in a strip under it; clicks map
 //     through the rect the field is drawn into, as they always have.
@@ -52,6 +47,7 @@
 #include <windows.h>
 #endif
 
+extern "C" int lb_setting_movie_pixels(void);
 extern "C" int lb_setting_v2_movie_theatre(void);
 extern "C" int lb_setting_v2_movie_upscale(void);
 
@@ -59,12 +55,7 @@ namespace {
 
 namespace a4k = lb::nds::anime4k;
 
-constexpr int kMovW = 256, kMovH = 144, kMovY = 24, kTopH = 192;
-// A paused film keeps the theatre this long (its picture stops changing
-// while its bars stay); past it the ordinary screen comes back.
-constexpr uint64_t kPausedMs = 15000;
-// New pictures in the last second that make a film.
-constexpr int kFilmChanges = 6;
+constexpr int kMovW = 256, kMovH = 144, kMovY = 24;
 
 uint64_t now_ms() {
     return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -152,20 +143,15 @@ struct Work {
     std::vector<uint32_t> out;    // ARGB, out_w x out_h
     int out_w = 0, out_h = 0;
     unsigned gen = 0;
+    unsigned stream = 0;   // discard a late job from a previous film or filter
     bool started = false;
-#ifdef LB_LINUX_DESKTOP
     std::thread thread;
     bool stopping = false;
-
     ~Work() {
-        {
-            std::lock_guard<std::mutex> lock(mu);
-            stopping = true;
-        }
+        { std::lock_guard<std::mutex> lk(mu); stopping = true; }
         cv.notify_one();
         if (thread.joinable()) thread.join();
     }
-#endif
 } g_work;
 
 void worker() {
@@ -176,17 +162,15 @@ void worker() {
     std::vector<uint8_t> rgba, big;
     for (;;) {
         bool upscale;
+        unsigned stream;
         {
             std::unique_lock<std::mutex> lk(g_work.mu);
-#ifdef LB_LINUX_DESKTOP
             g_work.cv.wait(lk, [] { return g_work.in_ready || g_work.stopping; });
             if (g_work.stopping) return;
-#else
-            g_work.cv.wait(lk, [] { return g_work.in_ready; });
-#endif
             in.swap(g_work.in);
             g_work.in_ready = false;
             upscale = g_work.in_upscale;
+            stream = g_work.stream;
         }
         const auto t0 = std::chrono::steady_clock::now();
         std::vector<uint32_t> out;
@@ -216,6 +200,7 @@ void worker() {
             std::fflush(stderr);
         }
         std::lock_guard<std::mutex> lk(g_work.mu);
+        if (stream != g_work.stream) continue;
         g_work.out.swap(out);
         g_work.out_w = ow;
         g_work.out_h = oh;
@@ -224,30 +209,9 @@ void worker() {
 }
 
 // Main-thread state.
-uint64_t g_seen_hash = 0;          // the film region's last picture
-uint64_t g_changes[16] = {};       // when it last changed, newest at g_change_at
-int g_change_at = 0;
-uint64_t g_last_change = 0;
-bool g_active = false;
-uint64_t g_last_hash = 0;          // the last picture sent to the worker
-bool g_last_upscale = false;
-
-bool dark(uint32_t p) { return ((p >> 16) & 0xFF) < 24 && ((p >> 8) & 0xFF) < 24 && (p & 0xFF) < 24; }
-
-// The film's bars, above and below it, are black; the film itself is not
-// all black (a top screen gone dark when the film ends is not a film).
-bool looks_like_film(const uint32_t* top, int w) {
-    for (int y = 0; y < kTopH; y += 3) {
-        if (y >= kMovY && y < kMovY + kMovH) continue;
-        for (int x = 0; x < kMovW && x < w; x += 4)
-            if (!dark(top[size_t(y) * size_t(w) + size_t(x)])) return false;
-    }
-    for (int y = kMovY; y < kMovY + kMovH; y += 4)
-        for (int x = 0; x < kMovW && x < w; x += 4)
-            if (!dark(top[size_t(y) * size_t(w) + size_t(x)])) return true;
-    return false;
-}
-
+enum class MovieMode { Inactive, Pixels, Linear, Anime4K };
+MovieMode g_movie = MovieMode::Inactive;
+uint64_t g_last_hash = 0;
 uint64_t hash_film(const uint32_t* top, int w) {
     uint64_t h = 0xCBF29CE484222325ull;
     for (int y = kMovY; y < kMovY + kMovH; ++y) {
@@ -260,59 +224,40 @@ uint64_t hash_film(const uint32_t* top, int w) {
     return h;
 }
 
-int changes_within(uint64_t now, uint64_t ms) {
-    int n = 0;
-    for (uint64_t t : g_changes)
-        if (t && now - t <= ms) ++n;
-    return n;
+// Make the first upload after a change independent of the worker's
+// previous output. A filter job already running may finish later.
+void change_mode(MovieMode next) {
+    std::lock_guard<std::mutex> lk(g_work.mu);
+    ++g_work.stream;
+    g_work.in_ready = false;
+    g_work.out.clear();
+    g_work.out_w = g_work.out_h = 0;
+    ++g_work.gen;
+    g_movie = next;
 }
-
 }  // namespace
 
-// Once a presented frame, with the finished top screen (256 x 192 ARGB).
+// Read the movie state on the presentation thread. In the pixel path
+// the top buffer goes straight to the renderer without a filter job.
 extern "C" void lb_visuals_top_frame(const uint32_t* top, int w) {
-    if (!top || w < kMovW || !lb_setting_v2_movie_theatre()) {
-        g_active = false;
-        return;
+    const bool playing = top && w >= kMovW && lb_setting_v2_movie_theatre() &&
+                         bus_read_u8(0x021519e9u) == 1 && bus_read_u32(0x02151a18u) != 0;
+    const auto mode = !playing ? MovieMode::Inactive
+                    : lb_setting_movie_pixels() ? MovieMode::Pixels
+                    : lb_setting_v2_movie_upscale() ? MovieMode::Anime4K
+                    : MovieMode::Linear;
+    const bool changed = mode != g_movie;
+    if (changed) {
+        change_mode(mode);
+        if (std::getenv("LB_MOVIE_STATS"))
+            std::fprintf(stderr, "[movie] playback=%d frames=%u mode=%d\n", playing,
+                         bus_read_u32(0x02151a18u), int(mode));
     }
-    const uint64_t now = now_ms();
-    const bool film = looks_like_film(top, w);
-    const uint64_t h = film ? hash_film(top, w) : 0;
-    if (film && h != g_seen_hash) {
-        g_seen_hash = h;
-        g_change_at = (g_change_at + 1) % 16;
-        g_changes[g_change_at] = now;
-        g_last_change = now;
-    }
-    const int per_s = changes_within(now, 1000);
-    {   // LB_V2_PROBE=1: what the detection sees, once a second (a test aid)
-        static const bool probe = std::getenv("LB_V2_PROBE") != nullptr;
-        static uint64_t last = 0;
-        if (probe && now - last >= 1000) {
-            std::fprintf(stderr, "[lb_visuals] probe: film=%d changes/s=%d active=%d\n", film ? 1 : 0, per_s,
-                         g_active ? 1 : 0);
-            std::fflush(stderr);
-            last = now;
-        }
-    }
-    if (film && per_s >= kFilmChanges) {
-        if (!g_active) {
-            static const bool verbose = std::getenv("LB_V2_TIMING") != nullptr;
-            if (verbose) std::fprintf(stderr, "[lb_visuals] film: theatre on\n");
-            std::lock_guard<std::mutex> lk(g_work.mu);
-            g_work.out.clear();
-            g_work.out_w = g_work.out_h = 0;
-            ++g_work.gen;
-            g_last_hash = 0;
-        }
-        g_active = true;
-    }
-    if (g_active && (!film || now - g_last_change > kPausedMs)) g_active = false;
-    if (!g_active) return;
-    const bool upscale = lb_setting_v2_movie_upscale() != 0;
-    if (h == g_last_hash && upscale == g_last_upscale) return;
+    if (!playing || mode == MovieMode::Pixels) return;
+    const bool upscale = mode == MovieMode::Anime4K;
+    const auto h = hash_film(top, w);
+    if (!changed && h == g_last_hash) return;
     g_last_hash = h;
-    g_last_upscale = upscale;
     std::lock_guard<std::mutex> lk(g_work.mu);
     g_work.in.resize(size_t(kMovW) * size_t(kMovH));
     for (int y = 0; y < kMovH; ++y)
@@ -322,16 +267,12 @@ extern "C" void lb_visuals_top_frame(const uint32_t* top, int w) {
     g_work.in_upscale = upscale;
     if (!g_work.started) {
         g_work.started = true;
-#ifdef LB_LINUX_DESKTOP
         g_work.thread = std::thread(worker);
-#else
-        std::thread(worker).detach();
-#endif
     }
     g_work.cv.notify_one();
 }
 
-extern "C" int lb_visuals_theatre_active(void) { return g_active ? 1 : 0; }
+extern "C" int lb_visuals_theatre_active(void) { return g_movie != MovieMode::Inactive; }
 
 // The newest film frame for the theatre: copied into dst (cap pixels) when it
 // is newer than *gen; 1 then, with its size; 0 when there is nothing new.

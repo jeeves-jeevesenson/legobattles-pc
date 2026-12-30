@@ -25,6 +25,8 @@ SOURCES = (
     "lb_collection.inc",
     "lb_discord.cpp",
     "lb_menu_index.inc",
+    "lb_visuals_front.inc",
+    "cinema.inc",
     "lb_display.inc",
     "lb_frame_trace.h",
     "lb_hires_front.inc",
@@ -70,6 +72,16 @@ def assemble(tree: Path) -> None:
     presentation.apply(tree)
     runtime.apply(tree)
     timing.apply(tree)
+
+    from anchors import Source
+    front = Source(runner / "src/frontend.cpp")
+    front.replace("void destroy_presentation(FrontendPresentation& presentation) {",
+                  "static void close_theatre();\nvoid destroy_presentation(FrontendPresentation& presentation) {\n    close_theatre();")
+    front.replace("    lb_overlay_set_top_pixels(top_pixels,",
+                  "    if (!lb_visuals_theatre_active() || !lb_setting_movie_pixels()) cinema::player.reset();\n    lb_overlay_set_top_pixels(top_pixels,")
+    front.replace("lb_theatre_draw(presentation, lb_film);",
+                  "lb_theatre_draw(presentation, lb_film, top_pixels, top_width);")
+    front.write()
 
     with cmake.open("a", encoding="utf-8") as config:
         config.write("""

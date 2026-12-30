@@ -35,6 +35,10 @@ flags=(-std=c++20 -O1 -Wall -Wextra -I"$runner/src")
 "$CXX" "${flags[@]}" "$tests/test_held.cpp" -o "$tmp/held"
 "$tmp/held"
 
+read -ra sdl <<< "$(pkg-config --cflags --libs sdl2)"
+"$CXX" "${flags[@]}" "$tests/check-cinema.cpp" "${sdl[@]}" -o "$tmp/cinema"
+"$tmp/cinema"
+
 "$CXX" "${flags[@]}" -pthread "$tests/test_frame_trace.cpp" -o "$tmp/trace"
 mkdir "$tmp/capture"
 (cd "$tmp/capture" && "$tmp/trace")

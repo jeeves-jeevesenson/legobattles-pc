@@ -236,6 +236,8 @@ struct Settings {
     // the menu turns every part on; the choice shown is derived from the parts.
     bool v2_movie_theatre = false;   // films large in the main window
     bool v2_movie_upscale = false;   // films cleaned and doubled (Anime4K)
+    bool movie_pixels = false;
+    bool movie_pans = true;
     bool v2_fireworks = false;       // phase 2: fireworks over a won battle
     bool v2_spell_shake = false;     // phase 2: a shake for Fireball, Artillery, Space Laser
     // phase 3: Jaime's HUD, each part on its own. Positions: the minimap
@@ -899,6 +901,8 @@ static std::string settings_text() {
                   g_set.v2_movie_theatre ? "true" : "false"); o += buf;   // docs/506
     std::snprintf(buf, sizeof buf, "  \"v2_movie_upscale\": %s,\n",
                   g_set.v2_movie_upscale ? "true" : "false"); o += buf;   // docs/506
+    std::snprintf(buf, sizeof buf, "  \"movie_pixels\": %s,\n", g_set.movie_pixels ? "true" : "false"); o += buf;
+    std::snprintf(buf, sizeof buf, "  \"movie_pans\": %s,\n", g_set.movie_pans ? "true" : "false"); o += buf;
     std::snprintf(buf, sizeof buf, "  \"v2_fireworks\": %s,\n",
                   g_set.v2_fireworks ? "true" : "false"); o += buf;
     std::snprintf(buf, sizeof buf, "  \"v2_spell_shake\": %s,\n",
@@ -1322,6 +1326,9 @@ extern "C" void lb_settings_load(void) {
     json_get_bool(s, "smooth_models", &g_set.smooth_models);   // docs/411
     json_get_bool(s, "v2_movie_theatre", &g_set.v2_movie_theatre);   // docs/506
     json_get_bool(s, "v2_movie_upscale", &g_set.v2_movie_upscale);
+    json_get_bool(s, "movie_pixels", &g_set.movie_pixels);
+    json_get_bool(s, "movie_pans", &g_set.movie_pans);
+    if (g_set.movie_pixels) g_set.v2_movie_upscale = false;
     json_get_bool(s, "v2_fireworks", &g_set.v2_fireworks);
     json_get_bool(s, "v2_spell_shake", &g_set.v2_spell_shake);
     json_get_bool(s, "v2_hud_bar", &g_set.v2_hud_bar);
@@ -2126,8 +2133,10 @@ void tab_display() {
         if (ImGui::RadioButton("Visuals 1.0", on == 0))
             for (bool* b : parts) *b = false;
         ImGui::SameLine();
-        if (ImGui::RadioButton("Visuals 2.0", on == n))
+        if (ImGui::RadioButton("Visuals 2.0", on == n)) {
             for (bool* b : parts) *b = true;
+            g_set.movie_pixels = false;
+        }
         if (on > 0 && on < n) {
             ImGui::SameLine();
             ImGui::TextDisabled("(a mix)");
@@ -2146,7 +2155,15 @@ void tab_display() {
                  "below. Needs Enhanced mode.");
             badge(WIRED);
             ImGui::BeginDisabled(!g_set.v2_movie_theatre);
-            ImGui::Checkbox("Cutscene Upscaling", &g_set.v2_movie_upscale);
+            if (ImGui::Checkbox("Pixel-perfect cutscenes", &g_set.movie_pixels) && g_set.movie_pixels)
+                g_set.v2_movie_upscale = false;
+            help("Keep the original movie pixels sharp. Scale in whole steps when the window fits. Turns off Anime4K.");
+            ImGui::BeginDisabled(!g_set.movie_pixels);
+            ImGui::Checkbox("Smooth cutscene pans", &g_set.movie_pans);
+            help("Move the whole image in smaller steps during steady camera moves. Keep cuts and other action at the original frame rate.");
+            ImGui::EndDisabled();
+            if (ImGui::Checkbox("Cutscene Upscaling", &g_set.v2_movie_upscale) && g_set.v2_movie_upscale)
+                g_set.movie_pixels = false;
             help("Cleans up the films' block noise and doubles their resolution\n"
                  "with Anime4K (by bloc97, MIT licence), as Jaime A. Vives' port\n"
                  "does. Runs on a spare core while a film plays. Needs Cutscene\n"
@@ -7470,6 +7487,8 @@ static SDL_Window* g_main_window = nullptr;
 static SDL_Window* g_top_win = nullptr;
 static SDL_Renderer* g_top_wren = nullptr;
 static SDL_Texture* g_top_wtex = nullptr;
+static bool g_top_movie = false;
+static SDL_ScaleMode g_top_filter = SDL_ScaleModeNearest;
 static int g_top_wtex_w = 0, g_top_wtex_h = 0;
 static Uint32 g_top_win_id = 0;
 static bool g_top_win_drag = false;
@@ -7498,6 +7517,7 @@ static void top_own_destroy() {
 #endif
     if (g_top_wtex) { SDL_DestroyTexture(g_top_wtex); g_top_wtex = nullptr; }
     g_top_wtex_w = g_top_wtex_h = 0;
+    g_top_movie = false;
     if (g_top_wren) { SDL_DestroyRenderer(g_top_wren); g_top_wren = nullptr; }
     if (g_top_win) { SDL_DestroyWindow(g_top_win); g_top_win = nullptr; }
     g_top_win_id = 0;
@@ -7661,7 +7681,7 @@ static bool v2_live_box(float* ax, float* ay, float* bx, float* by) {
     return true;
 }
 
-static void top_own_draw(SDL_Renderer* main_ren, const void* src) {
+static void top_own_draw(SDL_Renderer* main_ren, const void* src, bool film = false) {
 #ifdef LB_LINUX_DESKTOP
     RestoreDesktopGL restore;
 #endif
@@ -7711,6 +7731,8 @@ static void top_own_draw(SDL_Renderer* main_ren, const void* src) {
         g_top_wtex_h = g_top_h;
         if (!g_top_wtex) return;
         SDL_SetTextureBlendMode(g_top_wtex, SDL_BLENDMODE_NONE);
+        g_top_movie = false;
+        SDL_GetTextureScaleMode(g_top_wtex, &g_top_filter);
         SDL_RenderSetLogicalSize(r, g_top_w, g_top_h);
     }
     if (SDL_GetWindowFlags(g_top_win) & SDL_WINDOW_HIDDEN) {
@@ -7721,8 +7743,21 @@ static void top_own_draw(SDL_Renderer* main_ren, const void* src) {
         SDL_ShowWindow(g_top_win);
         SDL_SetHint(SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN, "0");
     }
+    // The separate display has no controls. Fit only the 256 x 144
+    // picture to the physical window. Nearest filtering at a whole
+    // multiple keeps every pixel equally wide. Return to the original
+    // DS coordinate system before menus or minimap input are processed.
+    const bool pixelFilm = film && g_set.movie_pixels && g_top_w == 256 && g_top_h == 192;
+    if (pixelFilm != g_top_movie) {
+        companion_cache.invalidate();
+        if (SDL_RenderSetLogicalSize(r, pixelFilm ? 0 : g_top_w, pixelFilm ? 0 : g_top_h) == 0) {
+            g_top_movie = pixelFilm;
+            g_top_win_drag = false;
+            SDL_SetTextureScaleMode(g_top_wtex, pixelFilm ? SDL_ScaleModeNearest : g_top_filter);
+        } else return;
+    }
     float ax = 0, ay = 0, bx = 0, by = 0;
-    const bool has_box = top_camera_box(&ax, &ay, &bx, &by);
+    const bool has_box = !film && top_camera_box(&ax, &ay, &bx, &by);
     SDL_Rect rc{0, 0, 0, 0};
     if (has_box) rc = SDL_Rect{(int)ax, (int)ay, (int)(bx - ax), (int)(by - ay)};
 #ifdef LB_LINUX_DESKTOP
@@ -7734,7 +7769,19 @@ static void top_own_draw(SDL_Renderer* main_ren, const void* src) {
     bool ok = SDL_UpdateTexture(g_top_wtex, nullptr, src, g_top_w * (int)sizeof(uint32_t)) == 0;
     ok = SDL_SetRenderDrawColor(r, 0, 0, 0, 255) == 0 && ok;
     ok = SDL_RenderClear(r) == 0 && ok;
-    ok = SDL_RenderCopy(r, g_top_wtex, nullptr, nullptr) == 0 && ok;
+    if (g_top_movie && pixelFilm) {
+        int width = 0, height = 0;
+        if (SDL_GetRendererOutputSize(r, &width, &height) == 0 && width > 0 && height > 0) {
+            int multiple = std::min(width / 256, height / 144);
+            const double fit = multiple ? multiple : std::min(width / 256.0, height / 144.0);
+            const int w = std::max(1, int(256 * fit)), h = std::max(1, int(144 * fit));
+            const SDL_Rect source{0, 24, 256, 144};
+            const SDL_Rect dst{(width-w)/2, (height-h)/2, w, h};
+            ok = SDL_RenderCopy(r, g_top_wtex, &source, &dst) == 0 && ok;
+        } else ok = false;
+    } else {
+        ok = SDL_RenderCopy(r, g_top_wtex, nullptr, nullptr) == 0 && ok;
+    }
     if (has_box) {
         ok = SDL_SetRenderDrawColor(r, 255, 255, 255, 255) == 0 && ok;
         ok = SDL_RenderDrawRect(r, &rc) == 0 && ok;
@@ -7795,7 +7842,7 @@ static bool top_own_event(const SDL_Event* e) {
         return true;
     case SDL_MOUSEMOTION:
         if (e->motion.windowID != g_top_win_id) return false;
-        if (g_top_win_drag && lb_top_minimap())
+        if (!g_top_movie && g_top_win_drag && lb_top_minimap())
             top_own_minimap(e->motion.x, e->motion.y);
         return true;
     case SDL_MOUSEBUTTONUP:
@@ -7804,6 +7851,7 @@ static bool top_own_event(const SDL_Event* e) {
         return true;
     case SDL_MOUSEBUTTONDOWN: {
         if (e->button.windowID != g_top_win_id) return false;
+        if (g_top_movie) return true;
         const bool L = e->button.button == SDL_BUTTON_LEFT;
         const bool R = e->button.button == SDL_BUTTON_RIGHT;
         if ((!L && !R) || !g_set.cancel_queue_click) return true;
@@ -8932,7 +8980,11 @@ void draw_top_screen(SDL_Renderer* renderer) {
     if (!g_set.enhanced) return;
     // docs/506: a film in the cutscene theatre is already in the main window.
 #ifdef LB_LINUX_DESKTOP
-    if (lb_visuals_theatre_active() && !dual_active) return;
+    if (lb_visuals_theatre_active()) {
+        g_top_box_found = false;
+        if (own) top_own_draw(renderer, g_top_pixels, true);
+        return;
+    }
 #else
     if (lb_visuals_theatre_active()) return;
 #endif
@@ -15796,6 +15848,10 @@ extern "C" int lb_setting_v2_hud_card(void) {
     const int on = forced >= 0 ? forced : (g_set.v2_hud_card ? 1 : 0);
     return on && g_set.enhanced ? 1 : 0;
 }
+extern "C" int lb_setting_movie_pixels(void) {
+    return g_set.movie_pixels && !g_set.v2_movie_upscale;
+}
+extern "C" int lb_setting_movie_pans(void) { return g_set.movie_pans; }
 extern "C" int lb_setting_v2_movie_upscale(void) {
     static const int forced = lb_env_forced("LB_V2_UPSCALE");
     return forced >= 0 ? forced : (g_set.v2_movie_upscale ? 1 : 0);
