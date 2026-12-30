@@ -9,6 +9,10 @@ list in BACKLOG.md.
   used to shrink with the map until they were hard to hit. Very close to the map
   they still grow a little. Switch: Settings > Display, "Keep controls the same
   size". (LB-14)
+- **Big battles run a bit faster.** The game no longer checks five things before
+  each of its instructions, only one. With three players and about 60 units it
+  ran 13 % too slow and now 6 % (one recorded battle, three runs each). Right
+  after three full armies appear it is still clearly too slow. (LB-15)
 
 ## 30 December 2026, "Cinema" (6d72c23)
 
