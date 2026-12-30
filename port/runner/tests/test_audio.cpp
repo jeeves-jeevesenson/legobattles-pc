@@ -35,7 +35,35 @@ unsigned nds_spu_read_output(int16_t* frame, unsigned n) {
     return n;
 }
 #include "lb_turbo.inc"
+// A single pump can drain several chunks. Include every chunk from the
+// window that just ended, even when its last block is short.
+static bool burst_window() {
+    AudioQueue q;
+    TurboAudio audio;
+    tick = 0;
+    audio.begin(q);
+    tick = 1094;
+    pending = 2188;
+    audio.pump(1, q);
+    const bool ok = std::abs(audio.speed - 1.7) < 1e-6 && audio.frames == 0;
+    std::printf("Burst tempo=%.3f, carried frames=%.0f\n", audio.speed, audio.frames);
+    // Next interval spans two calls, with the first below the 30 ms
+    // measurement boundary. No samples should leak across either boundary.
+    tick += 547;
+    pending = 1094;
+    audio.pump(1, q);
+    if (audio.frames != 1094) return false;
+    tick += 547;
+    pending = 1094;
+    audio.pump(1, q);
+    if (audio.frames != 0 || std::abs(audio.speed - 1.91) > 1e-6) return false;
+    audio.finish(1, q);
+    audio.begin(q);
+    return ok && audio.frames == 0 && audio.speed == 1.0;
+}
+
 int main() {
+    if (!burst_window()) return 1;
     for (double speed : {1.3, 2., 4., 8.}) {
         AudioQueue q;
         TurboAudio audio;

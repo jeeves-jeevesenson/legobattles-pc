@@ -59,12 +59,6 @@ struct TurboAudio {
             frames += n;
             if (first) {
                 first = false;
-                if (dt >= 0.030) {
-                    const double actual = frames / (dt * kAudioFrequency);
-                    speed = std::clamp(0.3 * speed + 0.7 * actual, 0.65, 16.0);
-                    frames = 0;
-                    then = now;
-                }
                 // Hold about three callback periods in reserve. Never wait
                 // for playback or allow a long tail of sounds after Tab.
                 double feedback = std::clamp((double(count) - 2600.0) / 4500.0, -0.45, 0.75);
@@ -88,6 +82,15 @@ struct TurboAudio {
                 count = q.count;
                 SDL_UnlockAudioDevice(device);
             }
+        }
+        // One pump may contain several SPU reads at the same timestamp.
+        // Close the measurement window only after the entire burst drains.
+        // The next pump uses the new estimate for all its chunks.
+        if (!first && dt >= 0.030) {
+            const double actual = frames / (dt * kAudioFrequency);
+            speed = std::clamp(0.3 * speed + 0.7 * actual, 0.65, 16.0);
+            frames = 0;
+            then = now;
         }
         return count;
     }
