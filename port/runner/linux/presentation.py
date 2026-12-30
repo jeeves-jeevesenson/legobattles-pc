@@ -16,6 +16,7 @@ def apply(tree: Path) -> None:
     source.replace(
         'extern "C" int lb_pace_field_frame(void);   /* docs/513 */\n',
         r"""#include "lb_scroll.inc"
+#include "lb_steps.inc"
 extern "C" int lb_pace_field_frame(void);   /* docs/513 */
 """,
     )
@@ -194,5 +195,20 @@ extern "C" int lb_pace_field_frame(void);   /* docs/513 */
         '                        lb_kept_w = lb_pw[lb_fs];\n'
         '                        lb_kept_screen = lb_fs;\n'
         '                    }\n',
+    )
+    source.replace(
+        '                static int lb_late_run = 0;\n',
+        '                static StepPacer lb_steps;\n',
+    )
+    source.replace(
+        '                const bool lb_keep = lb_late && lb_pair && lb_late_run == 0 &&\n'
+        '                    lb_now - lb_deadline < lb_period;\n'
+        '                lb_late_run = lb_late ? lb_late_run + 1 : 0;\n'
+        '                uint64_t lb_wait_to = lb_ptarget;\n'
+        '                if (lb_deadline == 0 || (lb_late && !lb_keep) ||\n'
+        '                    lb_short)\n'
+        '                    lb_deadline = lb_wait_to = lb_now;   /* late: present now */\n',
+        '                (void)lb_late;\n'
+        '                const uint64_t lb_wait_to = lb_steps.wait_to(lb_now, lb_deadline, lb_ptarget, lb_period, lb_pair, lb_field, lb_short);\n',
     )
     source.write()

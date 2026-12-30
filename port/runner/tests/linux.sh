@@ -30,6 +30,8 @@ flags=(-std=c++20 -O1 -Wall -Wextra -I"$runner/src")
 "$tmp/motion"
 "$CXX" "${flags[@]}" "$tests/test_smooth.cpp" -o "$tmp/smooth"
 "$tmp/smooth"
+"$CXX" "${flags[@]}" "$tests/test_steps.cpp" -o "$tmp/steps"
+"$tmp/steps"
 "$CXX" "${flags[@]}" "$tests/test_held.cpp" -o "$tmp/held"
 "$tmp/held"
 
@@ -51,6 +53,8 @@ sed -n '/^constexpr uint32_t kMoveFactory = /,/^void smart_move_factory_override
 cp -R "$release" "$tmp/tree"
 python3 "$runner/linux/assemble.py" "$tmp/tree"
 cd "$tmp/tree"
+grep -q '#include "lb_steps.inc"' runner/src/frontend.cpp
+grep -q 'lb_steps\.wait_to(' runner/src/frontend.cpp
 compile=(
     -std=c++20 -fsyntax-only -DNDS_HAVE_SDL2=1 -DNDS_BOOTSTRAP_FIRMWARE=1
     -DNDS_HAVE_COMPUTE_RENDERER=1 '-DMELONDS_GL_HEADER="glad/glad.h"'
