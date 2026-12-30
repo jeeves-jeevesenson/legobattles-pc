@@ -1,6 +1,7 @@
 """Summarize a complete desktop timing trace, optionally within a scene."""
 
 import argparse
+import bisect
 import csv
 import json
 import math
@@ -28,6 +29,19 @@ def pacing(times):
         "interval_us": percentiles(gaps),
         "gaps_over_50_ms": sum(gap > 50_000 for gap in gaps),
     }
+
+
+def press_to_main(press_times, main_times):
+    ordered_main = sorted(main_times)
+    latencies = []
+    unpaired = 0
+    for press_time in press_times:
+        index = bisect.bisect_left(ordered_main, press_time)
+        if index < len(ordered_main):
+            latencies.append(ordered_main[index] - press_time)
+        else:
+            unpaired += 1
+    return percentiles(latencies), unpaired
 
 
 def summarize(stream, start=0, stop=None):
@@ -66,6 +80,7 @@ def summarize(stream, start=0, stop=None):
             prep_by_phase[phase].append(duration)
         else:
             unknown_prep_events += 1
+    press_to_main_us, unpaired_presses = press_to_main(times("press"), times("main"))
     return {
         "game_pass": pacing(times("pass")),
         "main_sdl": pacing(times("main", "extra")),
@@ -111,6 +126,8 @@ def summarize(stream, start=0, stop=None):
             for name, values in zip(PREP_PHASES, prep_by_phase)
         },
         "unknown_prep_events": unknown_prep_events,
+        "press_to_main_us": press_to_main_us,
+        "unpaired_presses": unpaired_presses,
     }
 
 

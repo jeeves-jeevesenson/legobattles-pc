@@ -110,3 +110,15 @@ order. Each phase reports nearest-rank `p50`, `p95` and `p99` percentiles, or
 `prep` row in the window with a phase index outside `0`–`5` is ignored in
 `prep_us` and counted in `unknown_prep_events`. Do not sum per-phase
 percentiles to estimate total preparation time.
+
+The summary reports `press_to_main_us` (nearest-rank `p50`, `p95` and `p99`
+percentiles, or `null` percentiles when no presses are paired) and
+`unpaired_presses` for `press` events within the selected window. Each `press`
+is paired with the first normal `main` SDL submission at or after its timestamp
+within that same window; multiple presses may share a `main` submission, and
+`extra`, `companion` and `split` submissions are not used. Presses with no
+normal `main` submission at or after them in the window are counted in
+`unpaired_presses`. This measures only software scheduling between dequeuing a
+press and the next normal main SDL submission and cannot prove visual or
+scanout latency, whether gameplay consumed the input, or whether anything
+changed on screen.

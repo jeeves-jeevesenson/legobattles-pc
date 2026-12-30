@@ -181,6 +181,95 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(known_only["prep_us"]["remaining"], {"p50": 300, "p95": 300, "p99": 300})
         self.assertEqual(known_only["unknown_prep_events"], 0)
 
+    def test_press_to_main_matching_and_non_main_ignored(self):
+        trace = """time_us,event,a,b,c
+500,main,10,0,0
+100,press,0,0,0
+120,extra,10,0,0
+130,companion,10,0,0
+140,split,10,0,0
+250,main,10,0,0
+150,press,0,0,0
+250,press,0,0,0
+400,press,0,0,0
+600,press,0,0,0
+650,extra,10,0,0
+700,companion,10,0,0
+750,split,10,0,0
+800,end,13,0,0
+"""
+        result = summarize(io.StringIO(trace))
+        self.assertEqual(result["press_to_main_us"], {"p50": 100, "p95": 150, "p99": 150})
+        self.assertEqual(result["unpaired_presses"], 1)
+        self.assertEqual(result["extra_submissions"], 2)
+        self.assertEqual(result["alternate_split_submissions"], 2)
+        self.assertEqual(result["main_sdl"]["events"], 4)
+        self.assertEqual(result["companion_sdl"]["events"], 2)
+
+        rows = ["time_us,event,a,b,c"]
+        for i in range(20):
+            delta = ((i * 7) % 20 + 1) * 100
+            main_t = (i + 1) * 5000
+            rows.append(f"{main_t},main,10,0,0")
+            rows.append(f"{main_t - delta},press,0,0,0")
+        rows.append(f"200000,end,{len(rows) - 1},0,0")
+        ordered = summarize(io.StringIO("\n".join(rows) + "\n"))
+        self.assertEqual(ordered["press_to_main_us"], {"p50": 1000, "p95": 1900, "p99": 2000})
+        self.assertEqual(ordered["unpaired_presses"], 0)
+
+    def test_press_to_main_missing_frames_and_empty(self):
+        empty = summarize(io.StringIO(TRACE))
+        self.assertEqual(empty["press_to_main_us"], {"p50": None, "p95": None, "p99": None})
+        self.assertEqual(empty["unpaired_presses"], 0)
+
+        trace = """time_us,event,a,b,c
+100,pass,0,0,0
+150,press,0,0,0
+200,extra,10,0,0
+250,companion,10,0,0
+300,press,0,0,0
+350,split,10,0,0
+400,end,6,0,0
+"""
+        missing = summarize(io.StringIO(trace))
+        self.assertEqual(missing["press_to_main_us"], {"p50": None, "p95": None, "p99": None})
+        self.assertEqual(missing["unpaired_presses"], 2)
+
+    def test_press_to_main_window_boundaries(self):
+        trace = """time_us,event,a,b,c
+99,press,0,0,0
+100,press,0,0,0
+100,main,10,0,0
+150,press,0,0,0
+200,main,10,0,0
+250,press,0,0,0
+300,main,10,0,0
+300,press,0,0,0
+400,main,10,0,0
+500,end,9,0,0
+"""
+        full = summarize(io.StringIO(trace))
+        self.assertEqual(full["press_to_main_us"], {"p50": 1, "p95": 50, "p99": 50})
+        self.assertEqual(full["unpaired_presses"], 0)
+
+        window = summarize(io.StringIO(trace), 100, 300)
+        self.assertEqual(window["press_to_main_us"], {"p50": 0, "p95": 50, "p99": 50})
+        self.assertEqual(window["unpaired_presses"], 1)
+
+        cut_before_main = summarize(io.StringIO(trace), 101, 200)
+        self.assertEqual(
+            cut_before_main["press_to_main_us"], {"p50": None, "p95": None, "p99": None}
+        )
+        self.assertEqual(cut_before_main["unpaired_presses"], 1)
+
+        includes_main = summarize(io.StringIO(trace), 101, 201)
+        self.assertEqual(includes_main["press_to_main_us"], {"p50": 50, "p95": 50, "p99": 50})
+        self.assertEqual(includes_main["unpaired_presses"], 0)
+
+        at_stop_start = summarize(io.StringIO(trace), 300, 400)
+        self.assertEqual(at_stop_start["press_to_main_us"], {"p50": 0, "p95": 0, "p99": 0})
+        self.assertEqual(at_stop_start["unpaired_presses"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
