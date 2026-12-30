@@ -23,6 +23,8 @@ import view
 PORT = Path(__file__).resolve().parents[1]
 SOURCES = (
     "lb_collection.inc",
+    "lb_discord.cpp",
+    "lb_menu_index.inc",
     "lb_display.inc",
     "lb_frame_trace.h",
     "lb_hires_front.inc",

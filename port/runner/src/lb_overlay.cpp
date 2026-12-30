@@ -11744,16 +11744,12 @@ void tab_general() {
     ImGui::Separator();
     ImGui::TextDisabled("Discord");
     ImGui::Checkbox("Discord status", &g_set.discord_status);
-    help("Shows what you're doing in your Discord status, if the Discord\n"
-         "app is running.");
+    help("Shares the current mission, map or menu and elapsed time with Discord.\n"
+         "Menus also show completed missions and collected minikits.\n"
+         "Uses your running Discord desktop app. Turn off to clear the activity.");
     ImGui::BeginDisabled(!g_set.discord_status);
     ImGui::Checkbox("Show my hero in Discord status", &g_set.discord_hero);
-    help("Adds your hero's picture to your Discord status.");
-    ImGui::Checkbox("Discord invites to my lobby", &g_set.discord_invites);
-    help("While your lobby is open with a free seat, your Discord status gets a\n"
-         "\"Ask to join\" button, and friends can join your lobby from Discord.\n"
-         "Uses the same status as above; it does nothing with the status off.\n"
-         "Turning it on also lets Discord start the game from an invite.");
+    help("Includes your campaign portrait or Free Play hero when available.");
     badge(WIRED);
     ImGui::EndDisabled();
     tab_end();
@@ -13792,6 +13788,7 @@ void menu_apply_env_tab() {
 
 #ifdef LB_LINUX_DESKTOP
 #include "lb_collection.inc"
+extern "C" int lb_collection_open() { return collection_open; }
 
 extern "C" unsigned lb_display_presents(void);
 extern "C" unsigned qol_pans(void);
