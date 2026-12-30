@@ -3,7 +3,14 @@
 Newest first. Written for the player; the numbers after each point lead to the
 list in BACKLOG.md.
 
-## Morning of 30 December 2026, "The open way"
+## 30 December 2026, "Cinema"
+
+- **Cutscenes run at full speed.** They used to run 11 % too slow with broken
+  sound, because the game's film player was the one part that had never been
+  translated for the PC. Now it is. Picture and sound are the same as before,
+  only on time. (LB-16)
+
+## Morning of 30 December 2026, "The open way" (54d73b6)
 
 - **Units take the open way at once.** They no longer walk to the end of a
   closed lane before they turn round. They look at the whole way ahead, not
