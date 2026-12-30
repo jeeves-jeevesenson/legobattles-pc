@@ -91,6 +91,43 @@ simulation updates and unique animation poses can all have different rates.
 Menus, fast-forward and active high-resolution model frames use the regular
 presentation path. If audio falls behind, extra presentations pause briefly.
 
+## Isolated campaign runs
+
+Use an **offline backup** of a European profile. The runner saves settings
+beside its executable. A symlink to a live runner can therefore change the
+original settings even when the working directory is different.
+
+From the repository root, prepare a new directory outside the checkout.
+
+```sh
+run=$(mktemp -d)/desktop
+python3 port/runner/linux/stage_run.py build "$run" --snapshot "$LB_BACKUP"
+```
+
+Staging copies only the executable, game configuration and 512-byte profile.
+It never launches the game. Settings start fresh. The output directory must
+not exist. Its private `run.json` records the staged executable and config
+digests plus the base version when available. Pass `--running-pid PID` to
+compare against an already-running process. Record the source revision at
+build time separately. Reusing an old build directory can hide a stale binary.
+
+With the regular game closed, verify the live profile digest before and after
+the test. Use an absolute path to your cartridge in `LB_ROM` and keep network
+features off. Each comparison should start in a newly staged directory.
+
+```sh
+(
+  cd "$run" || exit 1
+  LB_DISCORD=0 ./LegoBattles dummy 4000000000 --rom "$LB_ROM" \
+    --config game.toml --boot direct --save-path "saves/LEGO Battles.sav" \
+    --interactive --generated-firmware --network off --freebios --rtc-host
+)
+```
+
+Check a saved change after reopening the same test directory. To roll back,
+stage the original backup again. Never restore a test profile over a live save.
+The staged directory isolates files for trusted builds. It is not a sandbox.
+
 ## Verification
 
 The [Linux desktop workflow](../../../.github/workflows/linux-desktop.yml)
