@@ -26,3 +26,6 @@ __pycache__/
 node_modules/
 .wrangler/
 .dev.vars
+
+# Opt-in local performance captures.
+lb-frames-??????.csv

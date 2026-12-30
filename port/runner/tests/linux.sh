@@ -28,6 +28,10 @@ flags=(-std=c++20 -O1 -Wall -Wextra -I"$runner/src")
 "$CXX" "${flags[@]}" "$tests/test_motion.cpp" -o "$tmp/motion"
 "$tmp/motion"
 
+"$CXX" "${flags[@]}" -pthread "$tests/test_frame_trace.cpp" -o "$tmp/trace"
+mkdir "$tmp/capture"
+(cd "$tmp/capture" && "$tmp/trace")
+
 # Exercise the actual group-order factory against a synthetic guest map.
 sed -n '/^constexpr uint32_t kMoveFactory = /,/^void smart_move_factory_override(/{ /^void smart_move_factory_override(/!p; }' \
     "$runner/src/lb_patches.cpp" > "$tmp/group_hook.inc"

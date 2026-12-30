@@ -1,0 +1,50 @@
+# Desktop timing captures
+
+Use the [isolated run procedure](README.md#isolated-campaign-runs). Set
+`LB_FRAME_TRACE=1` for one test launch, reproduce the scene and quit normally.
+The opt-in recorder allocates up to 262,144 events (10 MiB on x86-64).
+It writes a private `lb-frames-XXXXXX.csv` in the working directory after
+the compositor stops and saves flush. A crash loses the buffer. No audio
+callback writes to it. No key values, text, cursor coordinates or profile
+data are recorded. Keep timing captures private.
+
+The default path does not allocate a buffer or open a file. Run paired
+tests with tracing off and on before relying on small differences. Keep
+power, rules, resolution, model scale and camera motion identical. Record
+the build digest, and never substitute a virtual refresh override for a
+physical measurement.
+
+## Schema
+
+Each row contains `time_us,event,a,b,c`. Sort by monotonic microseconds
+since interactive startup. Worker and frontend events can overlap and land
+in adjacent slots out of time order. Missing measurements are unknown.
+Use intervals between successive events of interest within the same scene.
+
+| Event | a | b | c |
+| --- | --- | --- | --- |
+| pass | guest VBlank counter at game loop completion | | |
+| host | frontend emulation phase, µs | composite setup and wait, µs | turbo flag |
+| prep | phase index | phase duration, µs | |
+| rows | parallel composite elapsed time, µs | | |
+| render | frontend upload phase, µs | draw phase, µs | selected 3D model scale |
+| main, extra | normal or intermediate main SDL present duration, µs | | |
+| companion | secondary SDL present duration, µs | | |
+| split | alternate split renderer present duration, µs | | |
+| audio | queued audio frames after drain | cumulative underruns | device started |
+| late | µs past target before pacing wait | | |
+| skipped | intermediate steps skipped by the scheduling loop | | |
+| suspended | low queue | post-underrun cooldown | unpaired updates |
+| press | SDL key or mouse button down dequeued | | |
+| end | recorded events | overflow count | |
+
+Prep indices 0–5 cover initial setup, 3D wait, high-resolution wait, wide
+map preparation, HUD and remaining preparation. Rows combine terrain and
+sprite work. The draw phase can include a companion swap. These overlapping
+wall times cannot be summed to calculate CPU or GPU utilization.
+
+Combine main and extra timestamps for SDL submission intervals. They say
+nothing about physical scanout or how many distinct poses were drawn.
+Time from a press to the next main submission is only a scheduling proxy.
+The event could be consumed by a menu or have no visible effect. Discard
+captures with a missing end marker or overflow for full-run comparisons.

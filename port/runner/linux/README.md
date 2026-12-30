@@ -128,6 +128,8 @@ Check a saved change after reopening the same test directory. To roll back,
 stage the original backup again. Never restore a test profile over a live save.
 The staged directory isolates files for trusted builds. It is not a sandbox.
 
+For per-frame measurements, see the [optional timing recorder](TIMING.md).
+
 ## Verification
 
 The [Linux desktop workflow](../../../.github/workflows/linux-desktop.yml)

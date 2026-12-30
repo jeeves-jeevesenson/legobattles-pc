@@ -1,0 +1,94 @@
+"""Attach opt-in timing probes only to a staged Linux desktop runner."""
+
+from pathlib import Path
+
+from anchors import Source
+
+
+def apply(tree: Path) -> None:
+    src = tree / "runner/src"
+    main = Source(src / "main.cpp")
+    front = Source(src / "frontend.cpp")
+    gpu = Source(src / "gpu2d.cpp")
+    overlay = Source(src / "lb_overlay.cpp")
+    refresh = Source(src / "lb_refresh.inc")
+    patches = Source(src / "lb_patches.cpp")
+    for source in (main, front, overlay, gpu, patches):
+        source.text = '#include "lb_frame_trace.h"\n' + source.text
+
+    start = "        const int rc = nds_run_interactive_frontend(frontend_options);"
+    main.replace(start, "        lb_trace::frames.start();\n" + start)
+    flush = """        lb_stop_compositor();
+        const bool save_ok = nds_io_flush_cartridge_save();
+        const bool firmware_ok = nds_io_flush_firmware_save();
+        write_coverage_manifest();"""
+    main.replace(flush, flush + "\n        lb_trace::frames.finish();")
+
+    # Count passes at the same point as the game's existing VBlank log.
+    counter = "        if (t1_last && vb - t1_last > 2u) ++slow;"
+    patches.replace(counter, '        lb_trace::frames.record("pass", vb);\n' + counter)
+
+    # Record input categories together. No key codes, coordinates or text.
+    event = "            if (lb_overlay_event(&event)) continue;"
+    front.replace(event, """            if (lb_trace::frames.enabled() &&
+                (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_KEYDOWN))
+                lb_trace::frames.record("press");
+""" + event)
+    emu = "            phase_emu_ticks += emu_ticks;"
+    front.replace(emu, emu + """
+            if (lb_trace::frames.enabled())
+                lb_trace::frames.record("host", emu_ticks * 1000000 / frequency,
+                                        lb_w_ticks * 1000000 / frequency, turbo_active);""")
+    late = "                const bool lb_late = lb_deadline != 0 && lb_now > lb_ptarget;"
+    front.replace(late, late + """
+                if (lb_trace::frames.enabled() && lb_late)
+                    lb_trace::frames.record("late", (lb_now - lb_ptarget) * 1000000 / frequency);""")
+    upload = "        phase_upload_ticks += presentation_ticks.upload;"
+    front.replace(upload, upload + """
+        if (lb_trace::frames.enabled())
+            lb_trace::frames.record("render", presentation_ticks.upload * 1000000 / frequency,
+                                    presentation_ticks.draw * 1000000 / frequency, model_current);""")
+    drain = "        audio_max_queue = std::max(audio_max_queue, queued);"
+    front.replace(drain, drain + """
+        if (lb_trace::frames.enabled())
+            lb_trace::frames.record("audio", queued,
+                audio_queue.underruns.load(std::memory_order_relaxed), audio_started);""")
+
+    # Main, extra motion, companion window and the alternate split path.
+    front.replace("            SDL_RenderPresent(renderer);\n            ++display_presents;",
+                  '            lb_trace::present("main", [&] { SDL_RenderPresent(renderer); });\n'
+                  '            ++display_presents;')
+    front.replace("        SDL_RenderPresent(renderer);\n        ticks.swap",
+                  '        lb_trace::present("split", [&] { SDL_RenderPresent(renderer); });\n'
+                  '        ticks.swap', count=2)
+    overlay.replace("    SDL_RenderPresent(r);",
+                    '    lb_trace::present("companion", [&] { SDL_RenderPresent(r); });')
+    refresh.replace("        SDL_RenderPresent(ren);",
+                    '        lb_trace::present("extra", [&] { SDL_RenderPresent(ren); });')
+    skip = "        // Skip missed slots instead of queuing a burst after a long tick."
+    refresh.replace(skip, skip + "\n        const int previous_stage = stage;")
+    resize = "        int w = 0, h = 0;\n        if (SDL_GetRendererOutputSize(ren, &w, &h)"
+    refresh.replace(resize, """        if (stage != previous_stage)
+            lb_trace::frames.record("skipped", stage - previous_stage);
+""" + resize)
+    budget = "        if (!period)\n            cancel();"
+    refresh.replace(budget, """        if (!period && lb_trace::frames.enabled())
+            lb_trace::frames.record("suspended", queued < 512,
+                recover_until && SDL_GetTicks64() < recover_until, !lb_pace_pair_keep());
+""" + budget)
+
+    # Reuse the compositor's existing clock reads. Its worker overlaps the
+    # frontend, so these intervals must never be added to host frame times.
+    mark = "    g_lb_ctm[i] += std::chrono::duration<double, std::milli>(n - g_lb_ctl).count();"
+    gpu.replace(mark, mark + """
+    if (lb_trace::frames.enabled())
+        lb_trace::frames.record("prep", i,
+            std::chrono::duration_cast<lb_trace::Micros>(n - g_lb_ctl).count());""")
+    rows = "    const auto lb_ct2 = std::chrono::steady_clock::now();"
+    gpu.replace(rows, rows + """
+    if (lb_trace::frames.enabled())
+        lb_trace::frames.record("rows",
+            std::chrono::duration_cast<lb_trace::Micros>(lb_ct2 - lb_ct1).count());""")
+
+    for source in (main, front, gpu, overlay, refresh, patches):
+        source.write()

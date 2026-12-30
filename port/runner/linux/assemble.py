@@ -17,12 +17,14 @@ import display
 import presentation
 import runtime
 import terrain
+import timing
 import view
 
 PORT = Path(__file__).resolve().parents[1]
 SOURCES = (
     "lb_collection.inc",
     "lb_display.inc",
+    "lb_frame_trace.h",
     "lb_hires_front.inc",
     "lb_hires_soft.inc",
     "lb_hud.cpp",
@@ -59,6 +61,7 @@ def assemble(tree: Path) -> None:
     compositor.apply(tree)
     presentation.apply(tree)
     runtime.apply(tree)
+    timing.apply(tree)
 
     with cmake.open("a", encoding="utf-8") as config:
         config.write("""
