@@ -10,6 +10,7 @@ from pathlib import Path
 
 PREP_PHASES = ("setup", "wait_3d", "wait_high_res", "wide_map", "hud", "remaining")
 LAYOUT_AUDIO_WINDOW_US = 250_000
+FIELD_SCALE_CHANGE_LIMIT = 10
 
 
 def percentiles(values):
@@ -71,6 +72,48 @@ def layout_audio(layout_times, draws, window_us=LAYOUT_AUDIO_WINDOW_US):
             "draw_samples": out_samples,
             "draw_underruns": out_underruns,
         },
+    }
+
+
+def _axis_scale_changes(samples, ordered_layouts, limit):
+    ordered_samples = sorted(samples, key=lambda row: row[0])
+    count = 0
+    first_changes = []
+    prev = None
+    layout_index = 0
+    last_layout = None
+    for t, displayed, guest, hud in ordered_samples:
+        reset = False
+        while layout_index < len(ordered_layouts) and ordered_layouts[layout_index] <= t:
+            last_layout = ordered_layouts[layout_index]
+            layout_index += 1
+            reset = True
+        if not reset and last_layout != t and prev is not None:
+            prev_t, prev_displayed, prev_guest, prev_hud = prev
+            if hud == prev_hud and prev_displayed * guest != displayed * prev_guest:
+                count += 1
+                if len(first_changes) < limit:
+                    first_changes.append({
+                        "from_us": prev_t,
+                        "to_us": t,
+                        "old_displayed": prev_displayed,
+                        "old_guest": prev_guest,
+                        "new_displayed": displayed,
+                        "new_guest": guest,
+                        "hud_setting": hud / 1000,
+                    })
+        prev = (t, displayed, guest, hud)
+    return {
+        "count": count,
+        "first_changes": first_changes,
+    }
+
+
+def field_scale_changes(field_x, field_y, layout_times, limit=FIELD_SCALE_CHANGE_LIMIT):
+    ordered_layouts = sorted(layout_times)
+    return {
+        "x": _axis_scale_changes(field_x, ordered_layouts, limit),
+        "y": _axis_scale_changes(field_y, ordered_layouts, limit),
     }
 
 
@@ -142,6 +185,9 @@ def summarize(stream, start=0, stop=None):
         "field_magnification_x": sorted({round(w / gw, 4) for _, w, gw, _ in events["field_x"]}),
         "field_magnification_y": sorted({round(h / gh, 4) for _, h, gh, _ in events["field_y"]}),
         "hud_settings": sorted({v / 1000 for _, _, _, v in events["field_x"]}),
+        "field_scale_changes": field_scale_changes(
+            events["field_x"], events["field_y"], times("layout")
+        ),
         "duration_us": {
             label: percentiles(row[col] for row in events[name])
             for label, name, col in (

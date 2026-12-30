@@ -426,6 +426,294 @@ class SummaryTest(unittest.TestCase):
             },
         )
 
+    def test_field_scale_changes_unsorted_hud_and_ratios(self):
+        trace = """time_us,event,a,b,c
+300,field_x,1280,640,1000
+100,field_x,2560,1280,1000
+100,field_x,2560,1024,1000
+200,field_x,2560,1280,1000
+400,field_x,2560,800,1250
+500,field_x,100001,50000,1250
+600,field_x,100002,50000,1250
+700,field_x,2560,1280,1000
+250,field_y,1080,540,1000
+150,field_y,1080,480,1000
+800,end,10,0,0
+"""
+        result = summarize(io.StringIO(trace))
+        self.assertEqual(
+            result["field_scale_changes"],
+            {
+                "x": {
+                    "count": 4,
+                    "first_changes": [
+                        {
+                            "from_us": 100,
+                            "to_us": 100,
+                            "old_displayed": 2560,
+                            "old_guest": 1280,
+                            "new_displayed": 2560,
+                            "new_guest": 1024,
+                            "hud_setting": 1.0,
+                        },
+                        {
+                            "from_us": 100,
+                            "to_us": 200,
+                            "old_displayed": 2560,
+                            "old_guest": 1024,
+                            "new_displayed": 2560,
+                            "new_guest": 1280,
+                            "hud_setting": 1.0,
+                        },
+                        {
+                            "from_us": 400,
+                            "to_us": 500,
+                            "old_displayed": 2560,
+                            "old_guest": 800,
+                            "new_displayed": 100001,
+                            "new_guest": 50000,
+                            "hud_setting": 1.25,
+                        },
+                        {
+                            "from_us": 500,
+                            "to_us": 600,
+                            "old_displayed": 100001,
+                            "old_guest": 50000,
+                            "new_displayed": 100002,
+                            "new_guest": 50000,
+                            "hud_setting": 1.25,
+                        },
+                    ],
+                },
+                "y": {
+                    "count": 1,
+                    "first_changes": [
+                        {
+                            "from_us": 150,
+                            "to_us": 250,
+                            "old_displayed": 1080,
+                            "old_guest": 480,
+                            "new_displayed": 1080,
+                            "new_guest": 540,
+                            "hud_setting": 1.0,
+                        }
+                    ],
+                },
+            },
+        )
+
+    def test_field_scale_changes_layout_boundaries(self):
+        trace = """time_us,event,a,b,c
+500,layout,4000,2,1
+100,layout,5000,2,1
+100,field_x,2560,1280,1000
+200,field_x,2560,1024,1000
+300,layout,5000,1,0
+350,layout,5000,2,1
+400,field_x,2560,800,1000
+500,field_x,2560,640,1000
+600,field_x,2560,1280,1000
+700,field_x,2560,1024,1000
+700,layout,3000,2,1
+700,field_x,2560,800,1000
+800,field_x,2560,640,1000
+900,layout,5000,1,0
+150,field_y,1080,540,1000
+250,field_y,1080,480,1000
+450,field_y,1080,360,1000
+1000,end,17,0,0
+"""
+        result = summarize(io.StringIO(trace))
+        self.assertEqual(
+            result["field_scale_changes"],
+            {
+                "x": {
+                    "count": 3,
+                    "first_changes": [
+                        {
+                            "from_us": 100,
+                            "to_us": 200,
+                            "old_displayed": 2560,
+                            "old_guest": 1280,
+                            "new_displayed": 2560,
+                            "new_guest": 1024,
+                            "hud_setting": 1.0,
+                        },
+                        {
+                            "from_us": 500,
+                            "to_us": 600,
+                            "old_displayed": 2560,
+                            "old_guest": 640,
+                            "new_displayed": 2560,
+                            "new_guest": 1280,
+                            "hud_setting": 1.0,
+                        },
+                        {
+                            "from_us": 700,
+                            "to_us": 800,
+                            "old_displayed": 2560,
+                            "old_guest": 800,
+                            "new_displayed": 2560,
+                            "new_guest": 640,
+                            "hud_setting": 1.0,
+                        },
+                    ],
+                },
+                "y": {
+                    "count": 1,
+                    "first_changes": [
+                        {
+                            "from_us": 150,
+                            "to_us": 250,
+                            "old_displayed": 1080,
+                            "old_guest": 540,
+                            "new_displayed": 1080,
+                            "new_guest": 480,
+                            "hud_setting": 1.0,
+                        }
+                    ],
+                },
+            },
+        )
+
+    def test_field_scale_changes_missing_axis_and_cutoff(self):
+        trace_result = summarize(io.StringIO(TRACE))
+        self.assertEqual(
+            trace_result["field_scale_changes"],
+            {
+                "x": {
+                    "count": 1,
+                    "first_changes": [
+                        {
+                            "from_us": 16001,
+                            "to_us": 16002,
+                            "old_displayed": 2560,
+                            "old_guest": 1280,
+                            "new_displayed": 2560,
+                            "new_guest": 1024,
+                            "hud_setting": 1.0,
+                        }
+                    ],
+                },
+                "y": {"count": 0, "first_changes": []},
+            },
+        )
+
+        no_fields = """time_us,event,a,b,c
+100,pass,0,0,0
+200,end,1,0,0
+"""
+        self.assertEqual(
+            summarize(io.StringIO(no_fields))["field_scale_changes"],
+            {
+                "x": {"count": 0, "first_changes": []},
+                "y": {"count": 0, "first_changes": []},
+            },
+        )
+
+        window_trace = """time_us,event,a,b,c
+99,field_y,1080,540,1000
+100,field_y,1080,480,1000
+200,field_y,1080,360,1000
+300,field_y,1080,270,1000
+400,end,4,0,0
+"""
+        scene = summarize(io.StringIO(window_trace), 100, 300)
+        self.assertEqual(
+            scene["field_scale_changes"],
+            {
+                "x": {"count": 0, "first_changes": []},
+                "y": {
+                    "count": 1,
+                    "first_changes": [
+                        {
+                            "from_us": 100,
+                            "to_us": 200,
+                            "old_displayed": 1080,
+                            "old_guest": 480,
+                            "new_displayed": 1080,
+                            "new_guest": 360,
+                            "hud_setting": 1.0,
+                        }
+                    ],
+                },
+            },
+        )
+
+        single_sample_scene = summarize(io.StringIO(window_trace), 100, 200)
+        self.assertEqual(
+            single_sample_scene["field_scale_changes"],
+            {
+                "x": {"count": 0, "first_changes": []},
+                "y": {"count": 0, "first_changes": []},
+            },
+        )
+
+    def test_field_scale_changes_ten_item_limit(self):
+        rows = ["time_us,event,a,b,c"]
+        for i in reversed(range(13)):
+            rows.append(f"{1000 + i * 100},field_x,2560,{1280 - i * 40},1000")
+        for i in reversed(range(12)):
+            rows.append(f"{2000 + i * 100},field_y,1080,{540 - i * 20},1500")
+        rows.append(f"5000,end,{len(rows) - 1},0,0")
+        result = summarize(io.StringIO("\n".join(rows) + "\n"))
+
+        x_changes = result["field_scale_changes"]["x"]
+        self.assertEqual(x_changes["count"], 12)
+        self.assertEqual(len(x_changes["first_changes"]), 10)
+        self.assertEqual(
+            x_changes["first_changes"][0],
+            {
+                "from_us": 1000,
+                "to_us": 1100,
+                "old_displayed": 2560,
+                "old_guest": 1280,
+                "new_displayed": 2560,
+                "new_guest": 1240,
+                "hud_setting": 1.0,
+            },
+        )
+        self.assertEqual(
+            x_changes["first_changes"][-1],
+            {
+                "from_us": 1900,
+                "to_us": 2000,
+                "old_displayed": 2560,
+                "old_guest": 920,
+                "new_displayed": 2560,
+                "new_guest": 880,
+                "hud_setting": 1.0,
+            },
+        )
+
+        y_changes = result["field_scale_changes"]["y"]
+        self.assertEqual(y_changes["count"], 11)
+        self.assertEqual(len(y_changes["first_changes"]), 10)
+        self.assertEqual(
+            y_changes["first_changes"][0],
+            {
+                "from_us": 2000,
+                "to_us": 2100,
+                "old_displayed": 1080,
+                "old_guest": 540,
+                "new_displayed": 1080,
+                "new_guest": 520,
+                "hud_setting": 1.5,
+            },
+        )
+        self.assertEqual(
+            y_changes["first_changes"][-1],
+            {
+                "from_us": 2900,
+                "to_us": 3000,
+                "old_displayed": 1080,
+                "old_guest": 360,
+                "new_displayed": 1080,
+                "new_guest": 340,
+                "hud_setting": 1.5,
+            },
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

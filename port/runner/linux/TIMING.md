@@ -136,3 +136,18 @@ does not establish causation; `layout` events include reapplications of the
 same mode, missing observations are unknown, and software draw-queue counts
 cannot establish physical audio quality or rule out device or PipeWire
 dropouts.
+
+The summary reports `field_scale_changes` with independent `x` (`field_x`) and
+`y` (`field_y`) entries within the selected scene; `x` and `y` samples are
+never paired. Each axis reports total `count` and `first_changes` (up to the
+first ten changes in chronological order), with `from_us`, `to_us`,
+`old_displayed`, `old_guest`, `new_displayed`, `new_guest` and `hud_setting`
+(`c / 1000`). On each axis, samples in the selected window are sorted stably
+by `time_us` (no cross-scene pairs) and adjacent samples are compared only
+when they share the same HUD setting and no `layout` application in the
+selected scene falls between them or at the later timestamp, resetting
+comparison at each layout. Ratios are compared exactly by cross-multiplying
+displayed and guest dimensions so equivalent ratios are ignored; a missing
+axis reports `count` `0` and `[]` and remains unknown. This only narrows down
+which timestamps to inspect for actual control and HUD bounds; it cannot
+measure HUD size drift, control bounds or click drift itself.
