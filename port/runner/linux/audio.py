@@ -25,6 +25,8 @@ def apply(tree: Path) -> None:
         '#include "frontend.h"\n',
         r"""#include "frontend.h"
 #include <SoundTouch.h>
+#include "lb_smooth.inc"
+static SmoothMeter lb_smooth;
 """,
     )
     source.replace(
@@ -42,6 +44,7 @@ def apply(tree: Path) -> None:
             queue->audible.fetch_add(1,std::memory_order_relaxed); break;
         }
     }
+    lb_smooth.callback(requested - take, requested, queue->started.load(std::memory_order_relaxed));
     if (take < requested && queue->started.load(std::memory_order_relaxed))
 """,
     )
@@ -138,5 +141,15 @@ def apply(tree: Path) -> None:
     source.replace(
         '        if (audio && !audio_started && !turbo_active &&\n',
         '        if (audio && !audio_started && !intro_skip &&\n',
+    )
+    source.replace(
+        '            lb_last_present = lb_now;\n',
+        r"""            lb_last_present = lb_now;
+            lb_smooth.picture(lb_now, frequency);
+            if (lb_smooth.due(lb_now, frequency)) {
+                char lb_line[160];
+                if (lb_smooth.line(lb_line, sizeof(lb_line), kAudioFrequency, frequency) > 0) std::fputs(lb_line, stderr);
+            }
+""",
     )
     source.write()

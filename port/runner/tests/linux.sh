@@ -28,6 +28,8 @@ flags=(-std=c++20 -O1 -Wall -Wextra -I"$runner/src")
 "$tmp/audio"
 "$CXX" "${flags[@]}" "$tests/test_motion.cpp" -o "$tmp/motion"
 "$tmp/motion"
+"$CXX" "${flags[@]}" "$tests/test_smooth.cpp" -o "$tmp/smooth"
+"$tmp/smooth"
 
 "$CXX" "${flags[@]}" -pthread "$tests/test_frame_trace.cpp" -o "$tmp/trace"
 mkdir "$tmp/capture"

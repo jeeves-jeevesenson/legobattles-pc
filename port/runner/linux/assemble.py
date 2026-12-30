@@ -35,6 +35,7 @@ SOURCES = (
     "lb_phase.inc",
     "lb_refresh.inc",
     "lb_scroll.inc",
+    "lb_smooth.inc",
     "lb_tracker.inc",
     "lb_turbo.inc",
     "lb_visuals.cpp",

@@ -14,6 +14,13 @@ power, rules, resolution, model scale and camera motion identical. Record
 the build digest, and never substitute a virtual refresh override for a
 physical measurement.
 
+In normal play, `stderr` logs `[lb_smooth] audio gaps N, longest M ms;
+pictures P, late L, longest K ms` every 30 seconds of real time across
+battles, menus and cutscenes. A late picture means an interval over 25 ms
+between two regular pictures; extra pictures drawn between game steps are
+not counted. An audio gap records only a dry software queue in consecutive
+callbacks and is no proof of what was heard.
+
 ## Compare a scene
 
 From the repository root, select a time window in seconds. Omit both flags
