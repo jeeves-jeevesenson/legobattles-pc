@@ -101,7 +101,7 @@ struct PanDisplay {
         height = h;
         k = scale;
         atlas = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
-                                  w + 2 * pad, 2 * h + 2 * pad);
+                                  w + 2 * pad, 2 * h + 2 * pad + MotionLayers::rows);
         scaled = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, w * k,
                                    h * k);
         if (!atlas || !scaled)
@@ -131,14 +131,16 @@ struct PanDisplay {
         dx = x;
         dy = y;
         const int pitch = w + 2 * pad;
-        pixels.resize(pitch * (2 * h + 2 * pad));
-        int used = h + 2 * pad;
+        pixels.resize(pitch * (2 * h + 2 * pad + MotionLayers::rows));
+        int used = h + 2 * pad, first = 0;
         bands.clear();
         if (!dx && !dy) {
             // No camera displacement. The field and HUD can stay in one
-            // plane; avoid reprocessing 1M background pixels on the CPU.
-            for (int j = 0; j < h; ++j)
-                std::memcpy(pixels.data() + (j + pad) * pitch + pad, src + j * w, w * 4);
+            // plane; avoid touching 1M background pixels on the CPU.
+            const SDL_Rect field{pad, pad, w, h};
+            if (SDL_UpdateTexture(atlas, &field, src, w * 4))
+                return false;
+            first = used;
         } else
             for (int j = -pad; j < h + pad; j++) {
                 auto* row = pixels.data() + (j + pad) * pitch + pad;
@@ -195,8 +197,8 @@ struct PanDisplay {
             }
         if (!motion.pack(pixels.data(), pitch, pad, h, used, src, w))
             return false;
-        const SDL_Rect update{0, 0, pitch, used};
-        if (SDL_UpdateTexture(atlas, &update, pixels.data(), pitch * 4))
+        const SDL_Rect update{0, first, pitch, used - first};
+        if (update.h && SDL_UpdateTexture(atlas, &update, &pixels[first * pitch], pitch * 4))
             return false;
         valid = true;
         held = false;

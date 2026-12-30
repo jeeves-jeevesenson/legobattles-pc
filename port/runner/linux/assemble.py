@@ -44,6 +44,8 @@ SOURCES = (
     "lb_phase.inc",
     "lb_refresh.inc",
     "lb_routes.inc",
+    "lb_scene.h",
+    "lb_scene.inc",
     "lb_scroll.inc",
     "lb_matchpic.cpp",
     "lb_select.inc",

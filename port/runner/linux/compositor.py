@@ -84,7 +84,7 @@ void motion_pick(int, int, int);
     wide.replace(
         before,
         """        if (kind) {
-            kind[x] = top_t;
+            kind[x] = top_t == 4 && effect == 1 && (bldcnt & 4) ? 68 : top_t;
             if (top_t == 1 && top_a5 == 31 && below_t == 2 && !(cover && cover[x]) &&
                 mbmode != 1 && mbmode != 2 && effect <= 1 && !(effect == 1 && (bldcnt & 2))) {
                 kind[x] = 132;
@@ -133,7 +133,7 @@ _FIELD_ROW = """    // A native BG3 strip is usually transparent. Keep any popul
             const bool blocked = cover && cover[x];
             const bool covered_fog = (f & 0x8000u) && !blocked;
             if (kind) {
-                kind[x] = covered_fog ? 4 : (a ? 1 : under_t);
+                kind[x] = covered_fog ? (mix_fog ? 68 : 4) : (a ? 1 : under_t);
                 // Only a fully opaque sprite above known terrain may move.
                 // Here the backdrop is the only possible layer below BG1.
                 if (!covered_fog && a == 31 && ground && !blocked) {

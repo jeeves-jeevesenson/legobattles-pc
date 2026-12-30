@@ -31,6 +31,9 @@
 #include "gpu3d.h"
 #include "gpu2d.h"       // the rejoin's lobby-row test reads the lower screen
 #include "vram.h"       // docs/437: the texture-palette bank the creature tint writes
+#ifdef LB_LINUX_DESKTOP
+#include "lb_scene.h"   // units by name for the pictures between two steps
+#endif
 #include "lb_field.h"
 #include "lb_fxvtables.h"
 #include "lb_shadow.h"

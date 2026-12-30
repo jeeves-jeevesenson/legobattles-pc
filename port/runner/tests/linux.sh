@@ -31,6 +31,8 @@ flags=(-std=c++20 -O1 -Wall -Wextra -I"$runner/src")
 "$tmp/audio"
 "$CXX" "${flags[@]}" "$tests/test_motion.cpp" -o "$tmp/motion"
 "$tmp/motion"
+"$CXX" "${flags[@]}" "$tests/test_tracker.cpp" -o "$tmp/tracker"
+"$tmp/tracker"
 "$CXX" "${flags[@]}" "$tests/test_smooth.cpp" -o "$tmp/smooth"
 "$tmp/smooth"
 "$CXX" "${flags[@]}" "$tests/test_steps.cpp" -o "$tmp/steps"
@@ -46,6 +48,9 @@ fi
 
 read -ra sdl <<< "$(pkg-config --cflags --libs sdl2)"
 "$CXX" "${flags[@]}" "$tests/check-cinema.cpp" "${sdl[@]}" -o "$tmp/cinema"
+
+"$CXX" "${flags[@]}" "$tests/test_refresh.cpp" "${sdl[@]}" -o "$tmp/refresh"
+"$tmp/refresh"
 "$tmp/cinema"
 
 "$CXX" "${flags[@]}" -pthread "$tests/test_frame_trace.cpp" -o "$tmp/trace"

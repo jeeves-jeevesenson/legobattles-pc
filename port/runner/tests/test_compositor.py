@@ -120,7 +120,8 @@ int main() {
         for (int x = 0; x < w; ++x) {
             const bool movable = top[x] == 2 && below[x] == 3 && !(mask && mask[x])
                 && ((sprites[x] >> 24) & 31) == 31 && !mode && effect <= 1 && recoverable;
-            const int kind = movable ? 132 : top[x] == 6 ? 32 : 1 << (top[x] - 2);
+            const int base_kind = movable ? 132 : top[x] == 6 ? 32 : 1 << (top[x] - 2);
+            const int kind = base_kind == 4 && effect == 1 && (u.bldcnt & 4) ? 68 : base_kind;
             if (actual[x] != expected[x] || mv_kind[0][x] != kind
                 || (movable && mv_under[0][x] != ground[x])) {
                 std::fprintf(stderr, "Mismatch on row %d, x=%d, width=%d\n", j, x, w);

@@ -114,8 +114,10 @@ Leave **Steady game pacing** on for the 30 Hz battle simulation. With
 **Smooth camera scrolling** enabled, check the following options.
 
 - **Smooth unit movement** repositions visible units and their health bars
-  between game updates. It skips uncertain overlaps, covered pixels and
-  visibility changes near fog.
+  between game updates, also in groups, behind buildings and models, below
+  buttons and at the edge of the fog. A unit behind a half transparent
+  effect, or one whose picture is uncertain, keeps the place the game drew
+  it in while the others move on.
 - **Smooth sprite animation** adds an intermediate pose when consecutive
   outlines or color runs match. Turn this off to keep the original poses
   while still smoothing movement.

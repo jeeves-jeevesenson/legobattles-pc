@@ -9,7 +9,8 @@ def apply(tree: Path) -> None:
     source = Source(tree / "runner/src/frontend.cpp")
     source.replace(
         '#include <array>\n',
-        r"""#include <ctime>
+        r"""#include "lb_scene.h"
+#include <ctime>
 #include <array>
 """,
     )
@@ -212,3 +213,9 @@ extern "C" int lb_pace_field_frame(void);   /* docs/513 */
         '                const uint64_t lb_wait_to = lb_steps.wait_to(lb_now, lb_deadline, lb_ptarget, lb_period, lb_pair, lb_field, lb_short);\n',
     )
     source.write()
+
+    # The renderer's textures and palettes are private to this file.
+    renderer = Source(tree / "runner/src/gpu3d.cpp")
+    hook = "void nds_gpu3d_start_frame() {"
+    renderer.replace(hook, '#include "lb_scene.inc"\n\n' + hook)
+    renderer.write()
