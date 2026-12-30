@@ -132,6 +132,46 @@ Record one row per run. Use `unknown` for unmeasured values.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Pending | | | | | | | | | |
 
+## Movement regression cases
+
+- [ ] **LB-11 · Dead-end approach before a detour.** Capture during LB-05.
+  A unit sometimes travels 75–100% down the blocked lane before turning
+  around and taking the open lane. This is a player report awaiting a
+  controlled reproduction. Keep any rule change opt-in and separate from
+  rendering work.
+
+```text
+###########   # impassable terrain
+#.......G.#   G destination beyond the partition
+#....######   . passable ground
+#....#....#
+#....#....#
+#....#....#
+#....#....#
+#....#....#
+#....#....#
+#....#....#
+#....#....#
+#.......S.#   S start aligned with the dead end
+###########
+```
+
+1. Use static, fully visible terrain, no other blockers, and one small ground
+   unit. Repeat with a mirrored layout, then open the right exit as a control.
+   For each case compare normal and faster routing. Test AI and player orders
+   separately. Add a group only after the single-unit case.
+2. Record the order tick, first lane entered, maximum penetration, first
+   route request, first route result, turnaround tick and total distance.
+   Keep route-request delay separate from queue wait and search cost.
+3. Test whether a known dead end can be avoided at the junction. Preserve
+   direct movement through an open lane and verify that unseen dynamic
+   obstacles cannot influence the route. Compare simulation cost in a crowd.
+
+The [movement hierarchy](../../../docs/25-the-simulation.md) includes direct
+segments, waiting, sidestepping and A* recovery. The [faster search rule](../src/lb_patches.cpp)
+raises the shared planner budget. The trigger for the first search is a
+separate question. Group destinations can add congestion to either case.
+
 ## Later
 
 Revisit bridge congestion, formations, strategic AI, original challenge maps,
