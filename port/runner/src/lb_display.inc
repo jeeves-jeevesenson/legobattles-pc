@@ -8,6 +8,18 @@ static inline int wheel_zoom_direction(int y, float precise_y, bool offline) {
     return 0;
 }
 
+// Opposite of the magnification so controls stay steady on screen,
+// never smaller than the original because lb_hud.cpp only enlarges.
+static inline float steady_control_scale(float chosen, float shown, int window_h, bool steady) {
+    if (!std::isfinite(chosen) || chosen < 1.0f) chosen = 1.0f;
+    if (!steady || !std::isfinite(shown) || shown <= 0.0f || window_h <= 0) return chosen;
+    const float wanted = chosen * static_cast<float>(window_h) / 480.0f;
+    const float result = wanted / shown;
+    if (!(result >= 1.0f)) return 1.0f;
+    if (result > 6.0f) return 6.0f;
+    return result;
+}
+
 enum class DesktopLayout { Window, Full, Dual };
 static DesktopLayout desktop_layout = DesktopLayout::Window;
 static int main_monitor = 0, other_monitor = -1;

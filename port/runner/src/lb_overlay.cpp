@@ -194,6 +194,7 @@ struct Settings {
     // Optional HUD magnification. The in-field buttons are sized for a
     // 256-px screen and look tiny on a wide one.
     float hud_scale = 1.0f;
+    bool steady_controls = true;
     // SG-0011: DS Vanilla's two screens, each as a share of the stacked
     // layout (1.0 each is the DS's own, equal sizes).
     float top_scale = 1.0f, bottom_scale = 1.0f;
@@ -884,6 +885,8 @@ static std::string settings_text() {
                   g_set.pixel_scale); o += buf;
     std::snprintf(buf, sizeof buf, "  \"hud_scale\": %.4f,\n",
                   g_set.hud_scale); o += buf;
+    std::snprintf(buf, sizeof buf, "  \"steady_controls\": %s,\n",
+                  g_set.steady_controls ? "true" : "false"); o += buf;
     std::snprintf(buf, sizeof buf, "  \"top_scale\": %.4f,\n  \"bottom_scale\": %.4f,\n",
                   g_set.top_scale, g_set.bottom_scale); o += buf;
     std::snprintf(buf, sizeof buf, "  \"steady_cadence\": %s,\n",
@@ -1312,6 +1315,7 @@ extern "C" void lb_settings_load(void) {
     // loads and simply keeps 2.0 and 1.0.
     json_get_float(s, "pixel_scale", &g_set.pixel_scale);
     json_get_float(s, "hud_scale", &g_set.hud_scale);
+    json_get_bool(s, "steady_controls", &g_set.steady_controls);
     json_get_float(s, "top_scale", &g_set.top_scale);          // SG-0011
     json_get_float(s, "bottom_scale", &g_set.bottom_scale);
     // A file written before this key existed keeps the default (steady).
@@ -2369,6 +2373,9 @@ void tab_display() {
     // how big you want the buttons is a taste, not part of making the window
     // size work.
     help("Size of the on-screen game buttons.");
+    badge(WIRED);
+    ImGui::Checkbox("Keep controls the same size", &g_set.steady_controls);
+    help("The buttons, the minimap and the portrait keep their size when you zoom.\nOff: they grow and shrink with the map.");
     badge(WIRED);
 
     if (!g_set.enhanced) {   // SG-0011: DS Vanilla's two screens
@@ -15329,6 +15336,8 @@ int g_field_guest_w = 256;
 int g_field_guest_h = 192;
 }  // namespace
 
+static std::atomic<float> g_control_scale{0.0f};
+
 extern "C" void lb_overlay_set_field_rect(int x, int y, int w, int h,
                                           int guest_width,
                                           int guest_height) {
@@ -15338,6 +15347,17 @@ extern "C" void lb_overlay_set_field_rect(int x, int y, int w, int h,
     g_field_h = h;
     g_field_guest_w = guest_width > 0 ? guest_width : 256;
     g_field_guest_h = guest_height > 0 ? guest_height : 192;
+    const float shown = (float)w / (float)g_field_guest_w;
+    int window_h = h;
+    if (g_main_window) {
+        int win_w = 0, win_h = 0;
+        SDL_GetWindowSizeInPixels(g_main_window, &win_w, &win_h);
+        (void)win_w;
+        if (win_h > 0) window_h = win_h;
+    }
+    const bool steady = g_set.steady_controls && lb_net_guest_state() <= 0 && lb_demo_state() == 0;
+    g_control_scale.store(steady_control_scale(g_set.hud_scale, shown, window_h, steady),
+                          std::memory_order_relaxed);
 }
 
 extern "C" int lb_overlay_field_rect(int* x, int* y, int* w, int* h,
@@ -16979,7 +16999,8 @@ extern "C" float lb_setting_hud_scale(void) {
             forced = (float)std::atof(v);
     }
     if (forced > 0.0f) return forced;
-    return g_set.hud_scale;
+    const float scaled = g_control_scale.load(std::memory_order_relaxed);
+    return scaled > 0.0f ? scaled : g_set.hud_scale;
 }
 
 extern "C" int lb_setting_hud_anchor(void) {

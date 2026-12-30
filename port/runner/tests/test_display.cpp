@@ -213,6 +213,48 @@ static void test_wheel_zoom_direction() {
     assert(wheel_zoom_direction(-1, inf, false) == -1);
 }
 
+static void test_steady_controls() {
+    auto near = [](float a, float b) { return std::fabs(a - b) < 1e-5f; };
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+
+    assert(near(steady_control_scale(1.0f, 1.5f, 1440, true), 2.0f));
+    assert(near(steady_control_scale(1.0f, 3.0f, 1440, true), 1.0f));
+
+    const float steady_shown[] = {1.0f, 1.25f, 1.5f, 2.0f, 2.5f};
+    for (float shown : steady_shown) {
+        const float s = steady_control_scale(1.0f, shown, 1440, true);
+        assert(near(shown * s, 3.0f));
+    }
+
+    assert(near(steady_control_scale(1.0f, 4.0f, 1440, true), 1.0f));
+    assert(steady_control_scale(1.0f, 10.0f, 1440, true) >= 1.0f);
+    assert(near(steady_control_scale(1.0f, 10.0f, 1440, true), 1.0f));
+
+    assert(near(steady_control_scale(1.5f, 1.5f, 1440, true), 3.0f));
+
+    const float off_shown[] = {0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f};
+    for (float shown : off_shown) {
+        assert(near(steady_control_scale(1.0f, shown, 1440, false), 1.0f));
+        assert(near(steady_control_scale(1.75f, shown, 1440, false), 1.75f));
+    }
+
+    assert(near(steady_control_scale(1.5f, 0.0f, 1440, true), 1.5f));
+    assert(near(steady_control_scale(1.5f, -1.0f, 1440, true), 1.5f));
+    assert(near(steady_control_scale(1.5f, nan, 1440, true), 1.5f));
+    assert(near(steady_control_scale(1.5f, inf, 1440, true), 1.5f));
+    assert(near(steady_control_scale(1.5f, 1.5f, 0, true), 1.5f));
+    assert(near(steady_control_scale(1.5f, 1.5f, -480, true), 1.5f));
+    assert(near(steady_control_scale(0.5f, 1.5f, 1440, true), 2.0f));
+    assert(near(steady_control_scale(nan, 1.5f, 1440, true), 2.0f));
+    assert(near(steady_control_scale(0.5f, 1.5f, 1440, false), 1.0f));
+    assert(near(steady_control_scale(nan, 0.0f, 0, true), 1.0f));
+
+    assert(near(steady_control_scale(1.0f, 0.25f, 1440, true), 6.0f));
+    assert(near(steady_control_scale(3.0f, 1.0f, 1440, true), 6.0f));
+    assert(near(steady_control_scale(1.0f, std::numeric_limits<float>::min(), 1440, true), 6.0f));
+}
+
 static void test_change_waits_for_sound() {
     monitors = 2;
     mirror = false;
@@ -381,6 +423,7 @@ int main() {
     assert(desktop_layout == DesktopLayout::Window && !dual_active);
     test_companion_cache();
     test_wheel_zoom_direction();
+    test_steady_controls();
     auto check_cfg = [&](DesktopLayout expected_mode, int expected_screen) {
         int mode = -1, screen = -1;
         FILE* f = std::fopen(settings_path("display.cfg").c_str(), "r");
