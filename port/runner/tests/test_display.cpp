@@ -1,10 +1,12 @@
 // Exercise the real desktop layout state machine using a deterministic SDL
 // double. Count mode changes, not milliseconds or predicted audio dropouts.
 #include <cassert>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <string>
 
 struct SDL_Window { unsigned flags = 0; int monitor = 0; };
@@ -142,6 +144,73 @@ static void test_companion_cache() {
     assert(submissions == 15);
 }
 
+static void test_wheel_zoom_direction() {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    const float tiny = std::numeric_limits<float>::min();
+
+    // Offline: positive and negative integer + precise deltas.
+    assert(wheel_zoom_direction(1, 1.0f, true) == 1);
+    assert(wheel_zoom_direction(3, 2.5f, true) == 1);
+    assert(wheel_zoom_direction(-1, -1.0f, true) == -1);
+    assert(wheel_zoom_direction(-3, -2.5f, true) == -1);
+
+    // Offline: fractional preciseY with zero integer tick.
+    assert(wheel_zoom_direction(0, 0.25f, true) == 1);
+    assert(wheel_zoom_direction(0, -0.25f, true) == -1);
+    assert(wheel_zoom_direction(0, 0.001f, true) == 1);
+    assert(wheel_zoom_direction(0, -0.001f, true) == -1);
+    assert(wheel_zoom_direction(0, tiny, true) == 1);
+    assert(wheel_zoom_direction(0, -tiny, true) == -1);
+
+    // Offline: contradictory integer y uses sign of finite nonzero preciseY.
+    assert(wheel_zoom_direction(1, -0.5f, true) == -1);
+    assert(wheel_zoom_direction(-1, 0.5f, true) == 1);
+    assert(wheel_zoom_direction(480, -0.1f, true) == -1);
+    assert(wheel_zoom_direction(-480, 0.1f, true) == 1);
+
+    // Offline: zero preciseY falls back to integer y, or 0 if both are zero.
+    assert(wheel_zoom_direction(0, 0.0f, true) == 0);
+    assert(wheel_zoom_direction(0, -0.0f, true) == 0);
+    assert(wheel_zoom_direction(1, 0.0f, true) == 1);
+    assert(wheel_zoom_direction(-1, 0.0f, true) == -1);
+    assert(wheel_zoom_direction(2, -0.0f, true) == 1);
+    assert(wheel_zoom_direction(-2, -0.0f, true) == -1);
+
+    // Offline: nonfinite preciseY falls back to integer y, or 0 if y is zero.
+    assert(wheel_zoom_direction(0, nan, true) == 0);
+    assert(wheel_zoom_direction(0, -nan, true) == 0);
+    assert(wheel_zoom_direction(0, inf, true) == 0);
+    assert(wheel_zoom_direction(0, -inf, true) == 0);
+    assert(wheel_zoom_direction(1, nan, true) == 1);
+    assert(wheel_zoom_direction(-1, nan, true) == -1);
+    assert(wheel_zoom_direction(1, inf, true) == 1);
+    assert(wheel_zoom_direction(1, -inf, true) == 1);
+    assert(wheel_zoom_direction(-1, inf, true) == -1);
+    assert(wheel_zoom_direction(-1, -inf, true) == -1);
+
+    // Network and replay (offline == false): integer y only.
+    assert(wheel_zoom_direction(1, 1.0f, false) == 1);
+    assert(wheel_zoom_direction(-1, -1.0f, false) == -1);
+    assert(wheel_zoom_direction(0, 0.25f, false) == 0);
+    assert(wheel_zoom_direction(0, -0.25f, false) == 0);
+    assert(wheel_zoom_direction(0, 1.0f, false) == 0);
+    assert(wheel_zoom_direction(0, -1.0f, false) == 0);
+    assert(wheel_zoom_direction(1, -2.0f, false) == 1);
+    assert(wheel_zoom_direction(-1, 2.0f, false) == -1);
+    assert(wheel_zoom_direction(0, 0.0f, false) == 0);
+    assert(wheel_zoom_direction(0, -0.0f, false) == 0);
+    assert(wheel_zoom_direction(1, 0.0f, false) == 1);
+    assert(wheel_zoom_direction(-1, -0.0f, false) == -1);
+    assert(wheel_zoom_direction(0, nan, false) == 0);
+    assert(wheel_zoom_direction(0, inf, false) == 0);
+    assert(wheel_zoom_direction(0, -inf, false) == 0);
+    assert(wheel_zoom_direction(1, nan, false) == 1);
+    assert(wheel_zoom_direction(-1, nan, false) == -1);
+    assert(wheel_zoom_direction(1, -inf, false) == 1);
+    assert(wheel_zoom_direction(-1, inf, false) == -1);
+}
+
 int main() {
     unsetenv("LB_LAYOUT");
     SDL_Window main;
@@ -186,6 +255,7 @@ int main() {
     change(DesktopLayout::Full);
     assert(desktop_layout == DesktopLayout::Window && !dual_active);
     test_companion_cache();
+    test_wheel_zoom_direction();
     auto check_cfg = [&](DesktopLayout expected_mode, int expected_screen) {
         int mode = -1, screen = -1;
         FILE* f = std::fopen(settings_path("display.cfg").c_str(), "r");

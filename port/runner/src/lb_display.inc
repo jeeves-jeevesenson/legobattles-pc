@@ -1,5 +1,13 @@
 // Included by lb_overlay.cpp after the top-window state. Apply mode changes
 // on the next draw, outside event dispatch and before either window renders.
+static inline int wheel_zoom_direction(int y, float precise_y, bool offline) {
+    if (offline && std::isfinite(precise_y) && precise_y != 0.0f)
+        return precise_y > 0.0f ? 1 : -1;
+    if (y > 0) return 1;
+    if (y < 0) return -1;
+    return 0;
+}
+
 enum class DesktopLayout { Window, Full, Dual };
 static DesktopLayout desktop_layout = DesktopLayout::Window;
 static int main_monitor = 0, other_monitor = -1;

@@ -15140,14 +15140,15 @@ extern "C" bool lb_overlay_event(const SDL_Event* event) {
             // not also zoom the battlefield behind it.
             if (io.WantCaptureMouse) return true;
 #ifdef LB_LINUX_DESKTOP
-            if (event->wheel.y != 0 && g_set.wheel_zoom) {
-                // SDL2-compat can put the mouse position in y. Use the precise
-                // delta for direction and keep the same quarter-step per notch.
-                const float precise = event->wheel.preciseY;
+            if (const int wheel_dir = g_set.wheel_zoom
+                ? wheel_zoom_direction(event->wheel.y, event->wheel.preciseY,
+                                       lb_net_guest_state() <= 0 && lb_demo_state() == 0)
+                : 0) {
+                // SDL2-compat can put the mouse position in y, and high-res
+                // wheels can report fractional preciseY with zero y. Keep the
+                // same quarter-step per event.
                 const bool offline = lb_net_guest_state() <= 0 && lb_demo_state() == 0;
-                const float delta = offline && std::isfinite(precise) && precise != 0.0f
-                                    ? precise : (float)event->wheel.y;
-                const float step = delta > 0.0f ? 0.25f : -0.25f;
+                const float step = wheel_dir > 0 ? 0.25f : -0.25f;
                 // Start at the displayed magnification when a map boundary
                 // has clamped the slider's value. Avoid losing several clicks.
                 float base = g_set.pixel_scale;
