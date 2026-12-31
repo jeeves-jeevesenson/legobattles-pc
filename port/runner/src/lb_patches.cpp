@@ -4913,17 +4913,19 @@ static uint32_t v2_selected_one() {
 }
 // The one selected unit (0 for none or several), for the card's own bookkeeping.
 extern "C" uint32_t lb_v2_selected_entity(void) { return v2_selected_one(); }
+extern "C" int lb_rules2_live(void);   // below
+static bool select_more_live(void) { return (lb_rules2_live() & LB_RULE2_SELECT_MORE) != 0; }
+static bool g_select_refresh_due = false;
+#include "lb_select.inc"
 // docs/506: Jaime's multi-selection card. The InfoTab's
 // group (+0x54 two-byte handles, +0x58 the count), and each unit's hit points
 // (+0x1A0) out of its blueprint record's health (+0x62; measured 1100 for the
 // Space Criminal Leader, 275 for a Trooper).
 namespace { uint32_t unit_blueprint(uint32_t e); uint32_t unit_resolve(uint32_t handle_addr); }   // below
-extern "C" int lb_v2_group_count(void) {
-    const uint32_t tab = quick_infotab();
-    return tab ? (int)std::min<uint32_t>(bus_read_u32(tab + 0x58u), 64u) : 0;
-}
+static bool panel_kind_health(int k, int* hp, int* maxhp);   // below
 extern "C" int lb_v2_group_hp(int k, int* hp, int* maxhp) {
     const uint32_t tab = quick_infotab();
+    if (panel_kind_health(k, hp, maxhp)) return 1;
     if (!tab || k < 0 || (uint32_t)k >= bus_read_u32(tab + 0x58u)) return 0;
     const uint32_t handles = bus_read_u32(tab + 0x54u);
     if (!guest_ptr(handles)) return 0;
@@ -5169,14 +5171,17 @@ bool v2_expand(int req) {
     } else if (k == 2) {   // Q: the army (everything that moves but builders)
         const auto u = v2_units([](int c) { return c == 0 || (c >= 2 && c <= 6); });
         if (u.empty()) return false;
+        const size_t cap = lb_select::limit_for(select_more_live());
         sel_one(u[0]);
-        for (size_t j = 1; j < u.size(); ++j) g_v2_calls.push_back({kListAdd, false, kSelList, u[j], false, 0});
+        for (size_t j = 1; j < u.size() && j < cap; ++j)
+            g_v2_calls.push_back({kListAdd, false, kSelList, u[j], false, 0});
         g_v2_calls.push_back({kSelNotify, true, 1u, 0u, false, 0});
     } else if (k >= 10 && k <= 12) {   // Ctrl+N: the selection into group N
         const uint32_t g = kGroups + 0x18u * (uint32_t)(k - 10);
         g_v2_calls.push_back({kListClear, false, g, 0u, false, 0});
         const uint32_t h = bus_read_u32(kSelList + 4u), n = bus_read_u32(kSelList + 8u);
-        for (uint32_t i = 0; guest_ptr(h) && i < n && i < 64u; ++i)
+        const uint32_t cap = lb_select::limit_for(select_more_live());
+        for (uint32_t i = 0; guest_ptr(h) && i < n && i < cap; ++i)
             g_v2_calls.push_back({kListAdd, false, g, (uint32_t)(bus_read_u8(h + 2u * i) | (bus_read_u8(h + 2u * i + 1u) << 8)),
                                   false, 0});
     } else if (k >= 20 && k <= 22) {   // F1..F3: group N back
@@ -5187,8 +5192,9 @@ bool v2_expand(int req) {
         const uint32_t g = kGroups + 0x18u * (uint32_t)(k - 20);
         const uint32_t gh = bus_read_u32(g + 4u), gn = bus_read_u32(g + 8u);
         const uint32_t tbl = bus_read_u32(0x02155028u);
+        const size_t cap = lb_select::limit_for(select_more_live());
         std::vector<uint16_t> u;
-        for (uint32_t i = 0; guest_ptr(gh) && guest_ptr(tbl) && i < gn && i < 64u; ++i) {
+        for (uint32_t i = 0; guest_ptr(gh) && guest_ptr(tbl) && i < gn && i < lb_select::kMany && u.size() < cap; ++i) {
             const uint32_t idx = bus_read_u8(gh + 2u * i), chk = bus_read_u8(gh + 2u * i + 1u);
             if (idx >= bus_read_u32(tbl + 0xCu)) continue;
             const uint32_t e = bus_read_u32(bus_read_u32(tbl + 8u) + 4u * idx);
@@ -5579,6 +5585,13 @@ void view_update_override(void) {
             if (!quick_screen_gate(vs) && v2_expand(want)) lb_demo_note_quick(want);
             want = -1;
         }
+        if (g_select_refresh_due && !quick_screen_gate(vs)) {
+            g_select_refresh_due = false;
+            g_v2_calls.clear();
+            g_v2_pos = 0;
+            if (!select_more_live()) lb_select::trim_to_nine();
+            g_v2_calls.push_back({kSelNotify, true, 1u, 0u, false, 0});
+        }
         if (want < 0 && keep_g < 0 && v2_call_step(vs)) return;
         if (want >= kQuickMinimapV2 && want < kQuickMinimapV2 + 96 * 96) {
             // Visuals 2.0's minimap: the same tap, the pane's mode aside.
@@ -5855,6 +5868,52 @@ bool hero_log() {
     return on;
 }
 }  // namespace
+
+// ---- LB-28: ONE PORTRAIT FOR EACH KIND OF UNIT ------------------------------
+//
+// FUN_020D31DC, the info panel's refresh, fills its list from the selection up
+// to nine and then draws it with FUN_020D4258 (r0 the InfoTab); it is called
+// from nowhere else. FUN_020D48CC, the panel's step, sets every portrait's bar
+// again with FUN_020D4B0C (r0 the InfoTab, r1 the portrait, r2 sevenths). The
+// same step takes a list of ONE for a single selected unit and shows that
+// unit's abilities (FUN_020D3ACC); a group of one kind is no such unit.
+#include "lb_select_kinds.inc"
+extern "C" int lb_v2_group_count(void) {
+    const uint32_t tab = quick_infotab();
+    const bool more = select_more_live();
+    const int n = lb_select::group_count(tab, more);
+    return more && lb_select::g_grouped && n > (int)lb_select::kNine ? lb_select::g_kinds.total : n;
+}
+extern "C" int lb_panel_units(void) { return lb_select::panel_units(quick_infotab(), select_more_live()); }   // LB-28
+extern "C" int lb_panel_kinds(int units[9]) { return lb_select::panel_kinds(quick_infotab(), units, select_more_live()); }
+static bool panel_kind_health(int k, int* hp, int* maxhp) {
+    int units[9];
+    if (k < 0 || k >= lb_panel_kinds(units)) return false;
+    *hp = (int)lb_select::g_kinds.of[k].health;
+    *maxhp = (int)lb_select::g_kinds.of[k].full;
+    return true;
+}
+constexpr uint32_t kPanelSingle = 0x020D3ACCu;   // thumb
+constexpr uint32_t kPanelGroup = 0x020D4258u;    // thumb
+constexpr uint32_t kPanelBar = 0x020D4B0Cu;      // thumb
+void panel_single_override(void) {
+    void (*original)(void) = lb_dispatch_original(0, kPanelSingle);
+    if (lb_select::panel_total(g_cpu.R[0], select_more_live()) > (int)lb_select::kNine) {
+        lb_override_return();
+        return;
+    }
+    if (original) original();
+}
+void panel_group_override(void) {
+    void (*original)(void) = lb_dispatch_original(0, kPanelGroup);
+    lb_select::arrange(g_cpu.R[0], select_more_live());
+    if (original) original();
+}
+void panel_bar_override(void) {
+    void (*original)(void) = lb_dispatch_original(0, kPanelBar);
+    g_cpu.R[2] = lb_select::sevenths(g_cpu.R[1], g_cpu.R[2], select_more_live());
+    if (original) original();
+}
 
 void hero_hud_override(void) {
     void (*original)(void) = lb_dispatch_original(0, kHeroHud);
@@ -7409,9 +7468,11 @@ extern "C" int lb_rules2_live(void) {
     if (played >= 0) return played;
     const int host = lb_rules_host_flags2();
     if (host >= 0) return host;
-    // Units Find Their Way is offline only: another version of the game in the
-    // same match would move its units differently.
-    return lb_rules2_local_flags() | (lb_net_guest_state() > 0 ? 0 : lb_setting_find_way() ? LB_RULE2_FIND_WAY : 0);
+    // Two rules are offline only. Another version of the game in the same match
+    // would move its units differently, and would select nine.
+    const int offline = (lb_setting_find_way() ? LB_RULE2_FIND_WAY : 0) |
+                        (lb_setting_select_more() ? LB_RULE2_SELECT_MORE : 0);
+    return lb_rules2_local_flags() | (lb_net_guest_state() > 0 ? 0 : offline);
 }
 extern "C" int lb_any_unit_repairs_live(void) {
     return (lb_rules2_live() & LB_RULE2_ANY_REPAIR) ? 1 : 0;
@@ -15043,6 +15104,11 @@ const NdsDispatchEntry kOverrideTable[] = {
        template's for the call, and its own end picture's name is put in the
        widget after it (docs/487); otherwise a pure tail call. */
     {kEndPicture, 0u, end_picture_override, nullptr},      /* 0x020C63E8 */
+    /* Thumb. The info panel of a group: with more than nine units selected, one
+       portrait for each kind (LB-28); otherwise pure tail calls. */
+    {kPanelSingle, 1u, panel_single_override, nullptr},    /* 0x020D3ACC */
+    {kPanelGroup, 1u, panel_group_override, nullptr},      /* 0x020D4258 */
+    {kPanelBar, 1u, panel_bar_override, nullptr},          /* 0x020D4B0C */
     /* Thumb. A unit icon's UIMgrData record: a custom unit with icons of its
        own gets a lent record (docs/487); otherwise a pure tail call. */
     {kIconRecord, 1u, icon_record_override, nullptr},      /* 0x020D85F4 */
@@ -15165,7 +15231,8 @@ static_assert(kRosterBuild < kPassability && kPassability < kOccLayers && kOccLa
               kEnemyCycle < kMapListFill && kMapListFill < kMapConfirm &&
               kMapConfirm < kMapPreview && kMapPreview < kMarkerPlace &&
               kMapPreview < kTrainList && kTrainList < kSelRefresh && kTrainList < kMarkerPlace &&
-              kMapPreview < kEndPicture && kEndPicture < kIconRecord && kIconRecord < kTrainAny &&
+              kMapPreview < kEndPicture && kEndPicture < kPanelSingle && kPanelSingle < kPanelGroup &&
+              kPanelGroup < kPanelBar && kPanelBar < kIconRecord && kIconRecord < kTrainAny &&
               kTrainAny < kTrainList && kViewUpdate < kBrickList && kBrickList < kArmyHead &&
               kWidgetSetPos < kArmyListable && kArmyListable < kFactionOfBp &&
               kFactionOfBp < kArmyTier &&
@@ -24707,6 +24774,28 @@ static void apply_fast_path(void) {
     std::fflush(stderr);
 }
 
+// More than nine units in one selection: a replay's rule, else this machine's.
+static void apply_select_more(void) {
+    static int applied = 0;
+    static unsigned gen = ~0u;
+    if (gen != g_boot_gen) {
+        gen = g_boot_gen;
+        applied = 0;
+        g_select_refresh_due = false;
+        lb_select::g_grouped = false;
+        lb_select::g_kinds = lb_select::Kinds{};
+    }
+    const int want = select_more_live() ? 1 : 0;
+    if (want == applied || !lb_select::set_limit(want ? lb_select::kMany : lb_select::kNine)) return;
+    if (!want && applied) {
+        const bool trimmed = lb_select::trim_to_nine();
+        if (trimmed || lb_select::g_grouped || g_v2_pos < g_v2_calls.size()) g_select_refresh_due = true;
+    }
+    applied = want;
+    std::fprintf(stderr, "[lb_select] a selection takes up to %u units\n", want ? lb_select::kMany : lb_select::kNine);
+    std::fflush(stderr);
+}
+
 // ---- BR-0046 (docs/467): the text count, 3,064 ------------------------------
 //
 // The cartridge's language files hold 0xBF8 strings, and the code knows that
@@ -27921,6 +28010,7 @@ extern "C" void lb_patches_on_vblank(void) {
     apply_cull_far_clamp();           // BR-0100/0101
     apply_thunder_fix();              // SG-0127
     apply_fast_path();                // SG-0131
+    apply_select_more();              // LB-28
     apply_text_count();               // BR-0046, docs/467
     models_paint();                  // docs/412 teal and docs/437 Shark: model palettes
     apply_ai_spectate();              // SG-0002

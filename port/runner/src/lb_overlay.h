@@ -469,6 +469,12 @@ void lb_overlay_set_top_pixels(const void* pixels, int width, int height);
 // nothing to repaint. lb_patches.cpp.
 const uint32_t* lb_top_postprocess(const uint32_t* pixels, int width);
 
+// LB-28: the top screen's pixels with the group count title and per-kind
+// portrait badges (a copy), or `pixels` itself when not applicable.
+// lb_overlay.cpp; fade/battle state is stepped once per frame in
+// lb_overlay_set_top_pixels.
+const uint32_t* lb_top_titled(const uint32_t* pixels, int width, int height);
+
 // The rect, IN WINDOW PIXELS, that the bottom screen was drawn into this frame,
 // and how many guest columns are inside it.
 //
@@ -639,6 +645,8 @@ void lb_scores_match_begin(void);   /* reset; also automatic when a level comes 
 int  lb_scores_match_seconds(void); /* game ticks / 60 since the begin, -1 if none */
 /* SG-0019: names (one per line) of the teams the game decided won / lost. */
 int lb_matchpic_result(char* winners, int wcap, char* losers, int lcap);
+/* LB-28: a line in the game's own lettering on 0xAARRGGBB pixels; its width. */
+int lb_ui_text(uint32_t* argb, int w, int h, int x, int y, const char* text);
 /* docs/432: ask the host for a mod map this machine lacks (lb_maptx.cpp). */
 void lb_maptx_want(unsigned long long hash, const char* name);
 void lb_maptx_forget(void);
@@ -919,7 +927,9 @@ int          lb_ai_tap_spells_live(void);
 #define LB_RULE2_FAST_PATH      0x10   /* SG-0131: the A* planner's per-tick budget 6 -> 1024 */
 #define LB_RULE2_OWN_TRANSPORTS 0x20   /* SG-0169: a unit boards only its own army's transport */
 #define LB_RULE2_FIND_WAY       0x40   /* units stay off trees and walls and take the open way (offline only) */
+#define LB_RULE2_SELECT_MORE    0x80   /* more than nine units in one selection (offline only) */
 int          lb_setting_find_way(void);
+int          lb_setting_select_more(void);
 int          lb_find_way_live(void);
 int          lb_setting_own_transports(void);
 int          lb_own_transports_live(void);

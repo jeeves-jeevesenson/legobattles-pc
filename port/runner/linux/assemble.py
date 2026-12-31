@@ -45,6 +45,10 @@ SOURCES = (
     "lb_refresh.inc",
     "lb_routes.inc",
     "lb_scroll.inc",
+    "lb_matchpic.cpp",
+    "lb_select.inc",
+    "lb_select_kinds.inc",
+    "lb_panel_count.inc",
     "lb_held.inc",
     "lb_smooth.inc",
     "lb_steps.inc",
@@ -82,8 +86,11 @@ def assemble(tree: Path) -> None:
     front = Source(runner / "src/frontend.cpp")
     front.replace("void destroy_presentation(FrontendPresentation& presentation) {",
                   "static void close_theatre();\nvoid destroy_presentation(FrontendPresentation& presentation) {\n    close_theatre();")
-    front.replace("    lb_overlay_set_top_pixels(top_pixels,",
-                  "    if (!lb_visuals_theatre_active() || !lb_setting_movie_pixels()) cinema::player.reset();\n    lb_overlay_set_top_pixels(top_pixels,")
+    front.replace("    lb_overlay_set_top_pixels(top_pixels, top_width, kScreenHeight);  /* legobattles-decomp */",
+                  "    if (!lb_visuals_theatre_active() || !lb_setting_movie_pixels()) cinema::player.reset();\n"
+                  "    lb_overlay_set_top_pixels(top_pixels, top_width, kScreenHeight);  /* legobattles-decomp */\n"
+                  "    if (presentation.gl_top || presentation.separate || !lb_setting_enhanced())\n"
+                  "        top_pixels = lb_top_titled(top_pixels, top_width, kScreenHeight);")
     front.replace("lb_theatre_draw(presentation, lb_film);",
                   "lb_theatre_draw(presentation, lb_film, top_pixels, top_width);")
     front.write()

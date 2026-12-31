@@ -62,6 +62,10 @@ sed -n '/^constexpr uint32_t kMoveFactory = /,/^void smart_move_factory_override
 "$CXX" "${flags[@]}" -I"$tmp" "$tests/test_group_orders.cpp" -o "$tmp/group-orders"
 "$tmp/group-orders" 2> "$tmp/orders.log" || { cat "$tmp/orders.log" >&2; exit 1; }
 
+sed -n '/^extern "C" int lb_rules2_live(void) {/,/^}/p' "$runner/src/lb_patches.cpp" > "$tmp/rules2_live.inc"
+"$CXX" "${flags[@]}" "${headers[@]}" -I"$tmp" "$tests/test_select_more.cpp" -o "$tmp/select-more"
+"$tmp/select-more"
+
 # Movement on small synthetic maps. With an argument each program runs the
 # earlier rule, which has to fail: a check that cannot fail proves nothing.
 for name in group_targets unit_routes; do
@@ -84,6 +88,7 @@ python3 "$runner/linux/assemble.py" "$tmp/tree"
 cd "$tmp/tree"
 grep -q '#include "lb_steps.inc"' runner/src/frontend.cpp
 grep -q 'lb_steps\.wait_to(' runner/src/frontend.cpp
+grep -q 'lb_top_titled(' runner/src/frontend.cpp
 compile=(
     -std=c++20 -fsyntax-only -DNDS_HAVE_SDL2=1 -DNDS_BOOTSTRAP_FIRMWARE=1
     -DNDS_HAVE_COMPUTE_RENDERER=1 '-DMELONDS_GL_HEADER="glad/glad.h"'

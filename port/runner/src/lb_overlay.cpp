@@ -109,6 +109,8 @@ extern "C" void lb_quick_request(int action);   /* lb_patches.cpp */
 extern "C" int lb_top_buttons(int* out, int max);   /* lb_patches.cpp, SG-0006 */
 extern "C" int lb_v2_group_count(void);                     /* lb_patches.cpp, docs/506 */
 extern "C" int lb_v2_group_hp(int k, int* hp, int* maxhp);  /* lb_patches.cpp, docs/506 */
+extern "C" int lb_panel_units(void);                        /* lb_patches.cpp, LB-28 */
+extern "C" int lb_panel_kinds(int units[9]);
 extern "C" int lb_top_minimap(void);                /* lb_patches.cpp */
 extern "C" int lb_top_occupants(void);              /* lb_patches.cpp */
 extern "C" unsigned lb_top_battle_seq(void);        /* lb_patches.cpp, docs/506 */
@@ -402,6 +404,8 @@ struct Settings {
     // Units stay off trees and walls and take the open way (lb_routes.inc).
     // Offline only. On by default; off is the game with the two settings above.
     bool find_way = true;
+    // A selection takes more than nine units (lb_select.inc). Offline only.
+    bool select_more = true;
     // docs/469: Prevent Phantom Ties. On (default): online, every machine
     // plays the host's cheats (BR-0011). Off: each its own, as on a DS --
     // where two machines' Super Magic / Far Reaching differ, ESP and EMP
@@ -1021,6 +1025,8 @@ static std::string settings_text() {
                   g_set.fast_path ? "true" : "false"); o += buf;     // SG-0131
     std::snprintf(buf, sizeof buf, "  \"find_way\": %s,\n",
                   g_set.find_way ? "true" : "false"); o += buf;
+    std::snprintf(buf, sizeof buf, "  \"select_more\": %s,\n",
+                  g_set.select_more ? "true" : "false"); o += buf;
     std::snprintf(buf, sizeof buf, "  \"phantom_guard\": %s,\n",
                   g_set.phantom_guard ? "true" : "false"); o += buf;   // docs/469
     std::snprintf(buf, sizeof buf, "  \"ai_hero_rebuild\": %s,\n",
@@ -1453,6 +1459,7 @@ extern "C" void lb_settings_load(void) {
     json_get_bool(s, "own_transports", &g_set.own_transports);       // SG-0169
     json_get_bool(s, "fast_path", &g_set.fast_path);                 // SG-0131
     json_get_bool(s, "find_way", &g_set.find_way);
+    json_get_bool(s, "select_more", &g_set.select_more);
     json_get_bool(s, "phantom_guard", &g_set.phantom_guard);     // docs/469
     json_get_bool(s, "ai_hero_rebuild", &g_set.ai_hero_rebuild);
     json_get_bool(s, "ai_more_mines", &g_set.ai_more_mines);   // SG-0032
@@ -2942,6 +2949,15 @@ void tab_balance_spells() {
          "includes the two settings Smarter Unit Movement and Faster\n"
          "Pathfinding. Off: units move as before, by those two settings; with\n"
          "all three off, as in the original game. Offline games only.");
+    badge(WIRED);
+    ImGui::Spacing();
+
+    // The nine comparisons with nine (lb_select.inc).
+    ImGui::Checkbox("Select More Than Nine Units", &g_set.select_more);
+    help("A selection box, and choosing all units of one kind, takes up to 64\n"
+         "units, and they all follow the order. Above nine, the panel shows one\n"
+         "portrait per kind with its count, combined health bar and the number\n"
+         "of all. Off: nine, as in the original game. Offline games only.");
     badge(WIRED);
     ImGui::Spacing();
 
@@ -7985,7 +8001,9 @@ static void top_click_spots(ImVec2 img0, float sx, float sy, float cx0, float cy
             ImGui::SetTooltip(id >= 730 && id <= 732 && !occupant
                                   ? "Click to cancel this unit\nand get its bricks back"
                               : id >= 730 ? "Click to unload this unit\nfrom the transport"
-                              : id <= 721 ? "Click to take this unit\nout of the selection"
+                              : id <= 721 ? (lb_panel_units() > 9
+                                                 ? "Click to take one of these\nout of the selection"
+                                                 : "Click to take this unit\nout of the selection")
                                           : "Click to use this button");
             if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) ||
                 ImGui::IsMouseClicked(ImGuiMouseButton_Right))
@@ -8328,6 +8346,37 @@ void v2_drag(int id, int* ox, int* oy, int sx, int sy) {
 extern "C" int lb_v2_hud_top_inset(void) {
     if (SDL_GetTicks() - g_v2_inset_ms.load() > 200u) return 0;
     return g_v2_inset.load();
+}
+
+#include "lb_panel_count.inc"
+// The Top Screen's picture, with the number of units while a battle runs.
+// Stepped once per frame from lb_overlay_set_top_pixels so DS Vanilla,
+// separate/GL top windows, and Enhanced share one fade/stillness state.
+static int g_top_title_level = 0;
+static void top_title_tick(const void* top, int width, int height) {
+    static unsigned last = 0, level_ord = 0;
+    static int still = 1000;
+    static lb_panel_count::Fade fade;
+    const unsigned ord = lb_level_ordinal();
+    if (ord != level_ord) {
+        level_ord = ord;
+        fade = lb_panel_count::Fade{};
+    }
+    const unsigned seq = lb_top_battle_seq();
+    still = seq != last ? 0 : std::min(still + 1, 1000);
+    last = seq;
+    if (!top || still > 20 || lb_top_suspended() || width != lb_panel_count::kWidth || height != lb_panel_count::kHeight) {
+        g_top_title_level = 0;
+        return;
+    }
+    g_top_title_level = fade.level((const uint32_t*)top, still == 0);
+}
+extern "C" const uint32_t* lb_top_titled(const uint32_t* top, int width, int height) {
+    if (!top || g_top_title_level <= 0 || width != lb_panel_count::kWidth || height != lb_panel_count::kHeight)
+        return top;
+    int each[lb_panel_count::kPortraits];
+    const int kinds = lb_panel_kinds(each);
+    return lb_panel_count::titled(top, lb_panel_units(), each, kinds, g_top_title_level);
 }
 
 // Returns true when it has drawn the minimap panel and the card in place of
@@ -8674,7 +8723,10 @@ static bool pc_hud_draw(const uint32_t* top, SDL_Renderer* ren) {
                 int btn[24 * 5];
                 const int nb = lb_top_buttons(btn, 24);
                 const float gx0 = gpx + (338.0f - (6.0f * 52.0f + 5.0f * 4.0f)) / 2.0f, gy0 = gpy + 7.0f;
-                const int shown = std::min(ngroup, 9);   // the game's pane holds nine
+                // The game's pane holds nine: of more units one for each kind,
+                // its number in the picture.
+                int each[9];
+                const int kinds = lb_panel_kinds(each), shown = kinds > 0 ? kinds : std::min(ngroup, 9);
                 for (int k = 0; k < shown; ++k) {
                     const float cx = gx0 + (float)((k % 6) * 56), cy = gy0 + (float)((k / 6) * 70);
                     for (int b = 0; b < nb; ++b) {
@@ -8712,7 +8764,8 @@ static bool pc_hud_draw(const uint32_t* top, SDL_Renderer* ren) {
                                                    ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
                             if (ImGui::IsItemHovered()) {
                                 ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-                                ImGui::SetTooltip("Click to take this unit\nout of the selection");
+                                ImGui::SetTooltip(kinds > 0 ? "Click to take one of these\nout of the selection"
+                                                            : "Click to take this unit\nout of the selection");
                                 if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) ||
                                     ImGui::IsMouseClicked(ImGuiMouseButton_Right))
                                     lb_quick_request(50 + k);
@@ -8720,14 +8773,6 @@ static bool pc_hud_draw(const uint32_t* top, SDL_Renderer* ren) {
                             ImGui::PopID();
                         }
                     }
-                }
-                if (ngroup > shown) {   // his "+N" on the last portrait
-                    char more[12];
-                    std::snprintf(more, sizeof more, "+%d", ngroup - shown);
-                    const float cx = gx0 + (float)(((shown - 1) % 6) * 56), cy = gy0 + (float)(((shown - 1) / 6) * 70);
-                    const float mw = (float)v2_digits_w(more, 1);
-                    v2_fill(dl, cx + 52 - mw - 6, cy + 52 - 12, mw + 6, 12, IM_COL32(0, 0, 0, 210));
-                    v2_digits(dl, cx + 52 - mw - 3, cy + 52 - 10, more, IM_COL32(255, 236, 80, 255), 1);
                 }
             } else {
                 // The portrait and health (the game's left pane, 96x96 at (24,40)).
@@ -9160,6 +9205,8 @@ void draw_top_screen(SDL_Renderer* renderer) {
             }
         }
     }
+    const void* const drawn = top_src;   // the cards below read the game's own picture
+    top_src = lb_top_titled((const uint32_t*)top_src, g_top_w, g_top_h);
     if (own) {   // SG-0072: shown in the second window instead of the panel
         top_own_draw(renderer, top_src);
         if (g_top_win) return;
@@ -9167,7 +9214,7 @@ void draw_top_screen(SDL_Renderer* renderer) {
     SDL_UpdateTexture(g_top_tex, nullptr, top_src,
                       g_top_w * (int)sizeof(uint32_t));
     // docs/506: Visuals 2.0's PC HUD replaces the panel in battle.
-    if (pc_hud_draw((const uint32_t*)top_src, renderer)) return;
+    if (pc_hud_draw((const uint32_t*)drawn, renderer)) return;
 
     // Lower-right on first run, by design. Movable and
     // resizable after that, and ImGui remembers it for the session.
@@ -12928,7 +12975,7 @@ extern "C" int lb_pick_pack_file(char* buf, int cap, int saving);   /* lb_filedl
 // else personal.
 const char* const kPackKeysRules[] = {
     "hotwire_mode", "hotwire_neutrals", "hotwire_transport", "emp_transports", "many_mines", "stun_cast",
-    "any_unit_repairs", "unique_heroes", "smart_move", "thunder_fix", "own_transports", "fast_path", "find_way", "phantom_guard", "transport_release", "attack_boost_ranged",
+    "any_unit_repairs", "unique_heroes", "smart_move", "thunder_fix", "own_transports", "fast_path", "find_way", "select_more", "phantom_guard", "transport_release", "attack_boost_ranged",
     "fix_hotwired_healing", "own_hero_spells", "same_builders_from", "start_position", "gold_rush_target",
     nullptr};
 const char* const kPackKeysAi[] = {
@@ -15328,6 +15375,7 @@ extern "C" void lb_overlay_set_top_pixels(const void* pixels, int width,
     }
     g_top_w = width;
     g_top_h = height;
+    top_title_tick(pixels, width, height);
 }
 
 namespace {
@@ -16100,6 +16148,16 @@ extern "C" int lb_setting_find_way(void) {
     }
     if (forced >= 0) return forced;
     return !lb_setting_tourney_rules() && g_set.find_way ? 1 : 0;   // on by default, so not play_set()
+}
+// Select More Than Nine Units, this machine's choice (LB_SELECT_MORE=0|1 forces it).
+extern "C" int lb_setting_select_more(void) {
+    static int forced = -2;
+    if (forced == -2) {
+        const char* v = std::getenv("LB_SELECT_MORE");
+        forced = v ? (std::atoi(v) ? 1 : 0) : -1;
+    }
+    if (forced >= 0) return forced;
+    return !lb_setting_tourney_rules() && g_set.select_more ? 1 : 0;   // on by default, so not play_set()
 }
 extern "C" int lb_setting_unique_heroes(void) {
     static int forced = -2;

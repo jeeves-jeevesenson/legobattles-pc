@@ -1092,3 +1092,28 @@ extern "C" void lb_matchpic_tick(void) {
     build_png(m, &png);
     state = 2;
 }
+
+// LB-28: one line in the game's own lettering, white and a pixel apart as on its panel, on a
+// picture of 0xAARRGGBB pixels. `x`, `y`: the cell of the first letter. Returns
+// the width; no picture: only that.
+extern "C" int lb_ui_text(uint32_t* argb, int w, int h, int x, int y, const char* text) {
+    font_load();
+    int width = -1;
+    for (const char* s = text; *s;) width += advance(next_cp(s)) + 1;
+    if (!argb) return width;
+    Img line;
+    line.w = width + 2;
+    line.h = std::max(g_font.th, 13);
+    line.px.assign((size_t)line.w * line.h, 0u);
+    int pen = 0;
+    for (const char* s = text; *s;) {
+        const uint32_t c = next_cp(s);
+        draw_glyph(line, pen, 0, c, rgba(255, 255, 255));
+        pen += advance(c) + 1;
+    }
+    for (int j = 0; j < line.h; ++j)
+        for (int i = 0; i < line.w; ++i)
+            if (line.px[(size_t)j * line.w + i] && x + i >= 0 && x + i < w && y + j >= 0 && y + j < h)
+                argb[(y + j) * w + x + i] = 0xFFFFFFFFu;
+    return width;
+}
