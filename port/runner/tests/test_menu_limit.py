@@ -142,6 +142,13 @@ class HighRefreshLimitTextTest(unittest.TestCase):
             f"Search text says {match.group(1)} FPS, DisplayCadence allows up to {self.limit}",
         )
 
+    def test_search_knows_every_option(self):
+        pages = (SRC / "lb_overlay.cpp").read_text(encoding="utf-8")
+        index = (SRC / "lb_menu_index.inc").read_text(encoding="utf-8")
+        labels = re.findall(r'ImGui::Checkbox\("([^"#]+)"', pages)
+        self.assertGreater(len(labels), 50)
+        self.assertEqual([], [one for one in labels if f'"{one}"' not in index])
+
     def test_readme_matches_cadence_limit(self):
         readme = readme_note_text("High refresh motion")
         match = re.search(r"up to (?:[\d, ]+or )?(\d+) presentations per second", readme)
