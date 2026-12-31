@@ -3,13 +3,25 @@
 Newest first. Written for the player; the numbers after each point lead to the
 list in BACKLOG.md.
 
-## Evening of 30 December 2026, "Quick steps"
+## Evening of 30 December 2026, "Whole army"
 
-- **Big battles run a little faster again.** Going from one part of the game's
-  code to the next takes less work. With three players it ran 24.6 instead of
-  23.6 steps a second when the armies appear and 28.4 instead of 27.9 in the
-  first big fight (one recorded battle, three runs each). Full speed is 30, so
-  that is still a little too slow. (LB-15)
+- **Select more than nine units.** Draw a box round your whole army, or press
+  one soldier twice to take all of its kind: up to 64 units come along and all
+  of them follow the order. The panel then says how many you have, for example
+  "26 Units Selected", and shows one portrait for each kind with its number,
+  "x10", and one health bar for all of them. Press a portrait to take one of
+  that kind out. With nine or fewer you see every unit, as before. Works in
+  games against the computer, not online. Switch: Settings > Balance > Spells,
+  "Select More Than Nine Units". (LB-28)
+- **Groups walk smoothly.** Units that walk close together, behind a building or
+  at the edge of the fog used to jerk along at 30 pictures a second while the
+  map glided. Now they glide too, with their health bars. In a big fight about
+  one unit step in five still jerks, mostly behind dust and hit stars. (LB-08)
+- **Big battles run as fast as before, not faster.** Going from one part of the
+  game's code to the next takes less work now, but the smooth groups use up what
+  that saves. With three players and about 60 units it runs 27.9 steps a second
+  in the big fight (28.0 before) and 23.0 when the armies appear (23.5 before);
+  30 is full speed (one recorded battle, three runs each). (LB-15)
 - **The menu names the right limit.** Settings > Display, "High refresh motion"
   goes up to 180 pictures a second. The text still said 150. (LB-09)
 
